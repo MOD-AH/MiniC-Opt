@@ -20,9 +20,17 @@
 
 namespace minic {
 
+// What the parser does after a syntax error (--recovery=, Explorer stage 2).
+//   PANIC        skip to a statement or declaration boundary (the default)
+//   PHRASE       repair one token where the error was found and carry on
+//   PRODUCTIONS  extra grammar rules that accept common mistakes, each with
+//                its own message, building the tree the writer meant
+// An error that no repair or production covers falls back to panic mode.
+enum class Recovery { PANIC, PHRASE, PRODUCTIONS };
+
 class Parser {
 public:
-    Parser(std::vector<Token> tokens, std::string filename);
+    Parser(std::vector<Token> tokens, std::string filename, Recovery recovery = Recovery::PANIC);
 
     // Top-level entry point. Never returns null — a file that fails to
     // parse at all still yields an (possibly empty) Program, with the
@@ -36,6 +44,7 @@ private:
     size_t              pos_ = 0;
     std::string         file_;
     DiagnosticSink       sink_;
+    Recovery            recovery_;
 
     // Expression-nesting guard. One level of parenthesisation descends the
     // whole precedence chain (parseExpression -> ... -> parsePrimary, ~10
@@ -68,6 +77,28 @@ private:
     const Token& expect(Tok t, const std::string& what);
     [[noreturn]] void errorHere(const std::string& msg);
     void synchronize();
+    // Records a diagnostic. Under phrase-level recovery a diagnostic within
+    // three tokens of the last one is dropped (yacc's rule): a second fault
+    // that close is nearly always the first one seen again.
+    void report(const Token& at, const std::string& msg);
+    size_t quietUntil_ = 0;
+
+    // ---- phrase-level recovery (--recovery=phrase) ----
+    const Token* phraseRepair(Tok t, const std::string& what, const std::string& msg);
+    bool mayInsert();   // false after three insertions at one token, so insertion cannot loop
+    size_t insertPos_ = static_cast<size_t>(-1);
+    int insertsThere_ = 0;
+    Token synth_{Tok::SEMI, ";", 0, 0};   // the token an insertion or replacement made
+    static bool startsStatement(Tok t);
+    static bool canFollow(Tok closer, Tok next);
+    static bool canFollowExpr(Tok next);
+
+    // ---- error productions (--recovery=productions) ----
+    const Token* missingSemicolon();
+    bool openCondition(const char* kw);   // false: the parentheses were missing (and reported)
+    void closeCondition(bool paren);
+    bool missingTypeSemicolon();          // after `struct S { ... }` with no ';'
+    TypeSpec implicitInt() const;
 
     // ---- declarations (program.ebnf: declaration, var_decl, func_decl) ----
     void parseTopLevelDeclaration(std::vector<std::unique_ptr<Decl>>& out);

@@ -16,16 +16,22 @@ add_executable(minic
   src/lexer/lexer.cpp
   src/lexer/lexer_re2c.cpp
   src/lexer/lexing.cpp
+  src/lexer/lexer_flex.cpp
+  src/lexer/table_lexer.cpp
+  src/lexer/token_rules.cpp
   src/lexer/preprocessor.cpp
   src/parser/parser.cpp
   src/parser/parse_context.cpp
   src/parser/parser_bison.cpp
   src/parser/bison_frontend.cpp
+  src/parser/grammar_tables.cpp
+  src/parser/table_parsers.cpp
   src/ast/ast.cpp
   src/ast/ast_printer.cpp
   src/sema/sema.cpp
   src/ir/quad.cpp
   src/ir/irgen.cpp
+  src/ir/ir_views.cpp
   src/interp/interp.cpp
   src/cfg/cfg.cpp
   src/cfg/dataflow.cpp
@@ -39,6 +45,7 @@ add_executable(minic
   src/opt/strength_reduction.cpp
   src/opt/licm.cpp
   src/opt/peephole.cpp
+  src/opt/dead_store_elim.cpp
   src/opt/pipeline.cpp
   src/ir/verify.cpp
   src/ssa/ssa.cpp
@@ -50,7 +57,9 @@ add_executable(minic
   src/trace/diag_codes.cpp
   src/astinterp/ast_interp.cpp
   src/vm/vm.cpp
+  src/vm/stack_vm.cpp
   src/backend/emit.cpp
+  src/backend/arm64.cpp
 )
 target_include_directories(minic PRIVATE include)
 
@@ -70,19 +79,29 @@ add_executable(unit_tests
   tests/unit/test_symbol_cfg.cpp
   tests/unit/test_dataflow_ir.cpp
   tests/unit/test_pipeline.cpp
+  tests/unit/test_regalloc.cpp
+  tests/unit/test_ir_views.cpp
+  tests/unit/test_table_parsers.cpp
+  tests/unit/test_table_lexer.cpp
   src/lexer/lexer.cpp
   src/lexer/lexer_re2c.cpp
   src/lexer/lexing.cpp
+  src/lexer/lexer_flex.cpp
+  src/lexer/table_lexer.cpp
+  src/lexer/token_rules.cpp
   src/lexer/preprocessor.cpp
   src/parser/parser.cpp
   src/parser/parse_context.cpp
   src/parser/parser_bison.cpp
   src/parser/bison_frontend.cpp
+  src/parser/grammar_tables.cpp
+  src/parser/table_parsers.cpp
   src/ast/ast.cpp
   src/ast/ast_printer.cpp
   src/sema/sema.cpp
   src/ir/quad.cpp
   src/ir/irgen.cpp
+  src/ir/ir_views.cpp
   src/interp/interp.cpp
   src/cfg/cfg.cpp
   src/cfg/dataflow.cpp
@@ -96,6 +115,7 @@ add_executable(unit_tests
   src/opt/strength_reduction.cpp
   src/opt/licm.cpp
   src/opt/peephole.cpp
+  src/opt/dead_store_elim.cpp
   src/opt/pipeline.cpp
   src/ir/verify.cpp
   src/ssa/ssa.cpp
@@ -107,7 +127,9 @@ add_executable(unit_tests
   src/trace/diag_codes.cpp
   src/astinterp/ast_interp.cpp
   src/vm/vm.cpp
+  src/vm/stack_vm.cpp
   src/backend/emit.cpp
+  src/backend/arm64.cpp
 )
 target_include_directories(unit_tests PRIVATE include tests/unit)
 
@@ -121,3 +143,13 @@ add_test(NAME lexer_matmul
 # step in .github/workflows/ci.yml.
 add_test(NAME ast_smoke COMMAND ast_smoke)
 add_test(NAME unit_tests COMMAND unit_tests)
+
+# Runtime for native executables (--build-native / --run-native): the
+# interpreter's library code plus arena and trap handling. It is linked into
+# the generated program, not into minic.
+add_library(minicrt STATIC
+  runtime/minic_rt.cpp
+  src/interp/interp.cpp
+  src/ir/quad.cpp
+)
+target_include_directories(minicrt PRIVATE include)

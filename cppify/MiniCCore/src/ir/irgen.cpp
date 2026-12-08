@@ -81,6 +81,18 @@ IRProgram IRGen::generate(Program& prog) {
     return std::move(program_);
 }
 
+void IRGen::noteKind(const Operand& o, const TypeSpec& t) {
+    if (o.kind != OperandKind::TEMPORARY && o.kind != OperandKind::VARIABLE) return;
+    bool isFloat = t.base == BaseType::FLOAT && !isPointerLike(t);
+    bool isPtr   = isPointerLike(t) || isStructValue(t);   // an aggregate's value is its address
+    if (!isFloat && !isPtr) return;
+    // A global (no '#') belongs to the program even when named inside a function.
+    bool global = !cur_ || (o.kind == OperandKind::VARIABLE && o.name.find('#') == std::string::npos);
+    auto& set = global ? (isFloat ? program_.floatGlobals : program_.ptrGlobals)
+                       : (isFloat ? cur_->floatNames : cur_->ptrNames);
+    set.insert(o.name);
+}
+
 Operand IRGen::newTemp() {
     if (cur_) return cur_->newTemp();
     Operand o; o.kind = OperandKind::TEMPORARY; o.name = "gt" + std::to_string(globalTempCounter_++);
@@ -883,6 +895,7 @@ void IRGen::genVarDeclInto(VarDecl& n, bool isGlobal) {
         if (isGlobal) globalNames_.insert(n.name);
         else          declareLocal(n.name, n.storageOffset);
 
+        noteKind(slot, n.type);
         if (!hasInit) val = zeroOf(n.type);    // deterministic zero-init: no undefined behavior to
                                                 // reproduce differentially between optimized/unoptimized runs
         if (n.addressTaken) {
@@ -917,13 +930,17 @@ void IRGen::genFunctionBody(FuncDecl& n) {
             cur_->params.push_back(incoming);
             Operand box;  box.kind = OperandKind::VARIABLE; box.name = q;
             Operand src;  src.kind = OperandKind::VARIABLE; src.name = incoming;
+            noteKind(src, p.type);
             boxed_.insert(q);
             emit(Op::ALLOC_ARRAY, intConst(1), {}, box, n.line);
             emit(Op::STORE_INDEX, intConst(0), src, box, n.line);
         } else {
             cur_->params.push_back(q);
+            Operand v; v.kind = OperandKind::VARIABLE; v.name = q;
+            noteKind(v, p.type);
         }
     }
+    cur_->returnsFloat = n.returnType.base == BaseType::FLOAT && !isPointerLike(n.returnType);
 
     if (n.body) n.body->accept(*this);   // CompoundStmt pushes its own nested scope
 

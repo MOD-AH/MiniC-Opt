@@ -12,6 +12,7 @@
 #include "dataflow_analyses.h"
 #include "ir_utils.h"
 #include <algorithm>
+#include <cstdint>
 #include <iterator>
 #include <unordered_map>
 
@@ -19,9 +20,115 @@ namespace minic {
 
 // ---- generic solver ---------------------------------------------------
 
+namespace {
+std::string g_solver = "roundrobin";
+std::string g_domMethod = "iterative";
+
+// Reverse postorder from the entry, then any block the entry cannot reach.
+std::vector<int> reversePostorder(const CFG& cfg) {
+    size_t n = cfg.blocks().size();
+    std::vector<int> post;
+    std::vector<bool> seen(n, false);
+    std::vector<std::pair<int, size_t>> stack{{cfg.entry(), 0}};
+    seen[static_cast<size_t>(cfg.entry())] = true;
+    while (!stack.empty()) {
+        auto& [v, next] = stack.back();
+        const auto& succs = cfg.block(v).succs;
+        if (next < succs.size()) {
+            int s = succs[next++];
+            if (!seen[static_cast<size_t>(s)]) { seen[static_cast<size_t>(s)] = true; stack.push_back({s, 0}); }
+        } else {
+            post.push_back(v);
+            stack.pop_back();
+        }
+    }
+    std::vector<int> rpo(post.rbegin(), post.rend());
+    for (size_t i = 0; i < n; ++i) if (!seen[i]) rpo.push_back(static_cast<int>(i));
+    return rpo;
+}
+}  // namespace
+
+AnalysisStats& analysisStats();
+
+// --dataflow=bitvector: the round-robin sweep over fixed-width bit vectors
+// instead of std::set<int>. Same seeding and meet as solve(), so the same
+// fixed point; only the representation differs.
+static void solveBitVector(CFG& cfg, const DataFlowSpec& spec, int iterationCap) {
+    size_t n = cfg.blocks().size();
+    bool forward = spec.direction == Direction::FORWARD;
+    bool unionMeet = spec.meet == Meet::UNION;
+    int maxId = -1;
+    auto scan = [&](const std::set<int>& s) { if (!s.empty()) maxId = std::max(maxId, *s.rbegin()); };
+    scan(spec.boundary);
+    scan(spec.universe);
+    for (const auto& b : cfg.blocks()) { scan(b.gen); scan(b.kill); }
+    size_t words = static_cast<size_t>(maxId + 64) / 64;
+    using Bits = std::vector<uint64_t>;
+    auto toBits = [&](const std::set<int>& s) {
+        Bits v(words, 0);
+        for (int x : s) v[static_cast<size_t>(x) / 64] |= 1ULL << (x % 64);
+        return v;
+    };
+    auto toSet = [&](const Bits& v) {
+        std::set<int> s;
+        for (size_t w = 0; w < words; ++w)
+            for (int k = 0; k < 64; ++k)
+                if ((v[w] >> k) & 1ULL) s.insert(static_cast<int>(w * 64) + k);
+        return s;
+    };
+    std::vector<Bits> in(n), out(n), gen(n), kill(n);
+    Bits boundary = toBits(spec.boundary), universe = toBits(spec.universe), empty(words, 0);
+    for (size_t i = 0; i < n; ++i) {
+        const BasicBlock& b = cfg.block(static_cast<int>(i));
+        gen[i] = toBits(b.gen);
+        kill[i] = toBits(b.kill);
+        bool isBoundary = forward ? (static_cast<int>(i) == cfg.entry()) : b.succs.empty();
+        Bits seed = isBoundary ? boundary : (unionMeet ? empty : universe);
+        if (forward) { in[i] = seed; out[i] = empty; } else { out[i] = seed; in[i] = empty; }
+    }
+    int iter = 0;
+    bool changed = true;
+    while (changed && iter < iterationCap) {
+        changed = false;
+        ++iter;
+        ++analysisStats().sweeps;
+        for (size_t i = 0; i < n; ++i) {
+            ++analysisStats().visits;
+            const BasicBlock& b = cfg.block(static_cast<int>(i));
+            bool isBoundary = forward ? (static_cast<int>(i) == cfg.entry()) : b.succs.empty();
+            const auto& nbrs = forward ? b.preds : b.succs;
+            Bits& meetSide = forward ? in[i] : out[i];
+            Bits& compSide = forward ? out[i] : in[i];
+            if (!isBoundary && !nbrs.empty()) {
+                Bits m = forward ? out[static_cast<size_t>(nbrs[0])] : in[static_cast<size_t>(nbrs[0])];
+                for (size_t k = 1; k < nbrs.size(); ++k) {
+                    const Bits& o = forward ? out[static_cast<size_t>(nbrs[k])] : in[static_cast<size_t>(nbrs[k])];
+                    for (size_t w = 0; w < words; ++w) m[w] = unionMeet ? (m[w] | o[w]) : (m[w] & o[w]);
+                }
+                meetSide = std::move(m);
+            }
+            Bits res(words);
+            for (size_t w = 0; w < words; ++w) res[w] = gen[i][w] | (meetSide[w] & ~kill[i][w]);
+            if (res != compSide) { compSide = std::move(res); changed = true; }
+        }
+    }
+    for (size_t i = 0; i < n; ++i) {
+        BasicBlock& b = cfg.block(static_cast<int>(i));
+        b.in = toSet(in[i]);
+        b.out = toSet(out[i]);
+    }
+}
+
+void setDataflowSolver(const std::string& name) { g_solver = name; }
+void setDominatorMethod(const std::string& name) { g_domMethod = name; }
+const char* dataflowSolverName() { return g_solver.c_str(); }
+const char* dominatorMethodName() { return g_domMethod.c_str(); }
+AnalysisStats& analysisStats() { static AnalysisStats s; return s; }
+
 void solve(CFG& cfg, const DataFlowSpec& spec, int iterationCap) {
     size_t n = cfg.blocks().size();
     if (n == 0) return;
+    ++analysisStats().solves;
     bool forward   = (spec.direction == Direction::FORWARD);
     bool unionMeet = (spec.meet == Meet::UNION);
 
@@ -54,16 +161,12 @@ void solve(CFG& cfg, const DataFlowSpec& spec, int iterationCap) {
         acc = std::move(tmp);
     };
 
-    int iter = 0;
-    bool changed = true;
-    while (changed && iter < iterationCap) {
-        changed = false;
-        ++iter;
-        for (size_t i = 0; i < n; ++i) {
-            int id = static_cast<int>(i);
-            BasicBlock& b = cfg.block(id);
-            bool isBoundary = forward ? (id == cfg.entry()) : b.succs.empty();
-
+    // One block's transfer function; true if its computed side changed.
+    auto visit = [&](int id) {
+        ++analysisStats().visits;
+        BasicBlock& b = cfg.block(id);
+        bool isBoundary = forward ? (id == cfg.entry()) : b.succs.empty();
+        bool changed = false;
             if (forward) {
                 if (!isBoundary && !b.preds.empty()) {
                     std::set<int> newIn;
@@ -87,7 +190,42 @@ void solve(CFG& cfg, const DataFlowSpec& spec, int iterationCap) {
                 std::set_union(b.gen.begin(), b.gen.end(), diff.begin(), diff.end(), std::inserter(newIn, newIn.begin()));
                 if (newIn != b.in) { b.in = std::move(newIn); changed = true; }
             }
+        return changed;
+    };
+
+    if (g_solver == "worklist") {
+        // Every block once, in order; then only those whose inputs changed.
+        std::vector<int> work;
+        std::vector<bool> queued(n, true);
+        for (size_t i = n; i-- > 0;) work.push_back(static_cast<int>(i));   // popped from the back: 0 first
+        long long cap = static_cast<long long>(iterationCap) * static_cast<long long>(n);
+        while (!work.empty() && cap-- > 0) {
+            int id = work.back();
+            work.pop_back();
+            queued[static_cast<size_t>(id)] = false;
+            if (!visit(id)) continue;
+            const auto& next = forward ? cfg.block(id).succs : cfg.block(id).preds;
+            for (int m : next)
+                if (!queued[static_cast<size_t>(m)]) { queued[static_cast<size_t>(m)] = true; work.push_back(m); }
         }
+        return;
+    }
+    if (g_solver == "bitvector") { solveBitVector(cfg, spec, iterationCap); return; }
+
+    std::vector<int> order;
+    if (g_solver == "rpo") {
+        order = reversePostorder(cfg);                          // forward problems: reverse postorder
+        if (!forward) std::reverse(order.begin(), order.end()); // backward: postorder
+    } else {
+        for (size_t i = 0; i < n; ++i) order.push_back(static_cast<int>(i));
+    }
+    int iter = 0;
+    bool changed = true;
+    while (changed && iter < iterationCap) {
+        changed = false;
+        ++iter;
+        ++analysisStats().sweeps;
+        for (int id : order) changed |= visit(id);
     }
 }
 

@@ -1,0 +1,1 @@
+tests/recovery/phrase_replace_token.c:6:10: error: expected ';' but found ':'; replaced ':' with ';'

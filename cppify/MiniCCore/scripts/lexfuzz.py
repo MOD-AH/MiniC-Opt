@@ -6,7 +6,8 @@ unterminated strings and comments, stray backslashes, '#' mid-line, numbers
 with odd suffixes, CR, tabs, bytes above 127, directives inside skipped
 #if regions. This glues random fragments of exactly that kind together and
 requires `minic --dump-tokens` (tokens, positions and diagnostics) to print
-the same bytes with the hand-written lexer and with the re2c one.
+the same bytes with the hand-written lexer and with each of the others
+(re2c, and the Explorer's flex, NFA and direct-DFA lexers).
 
 Usage: scripts/lexfuzz.py [--count N] [--seed S]
 """
@@ -49,9 +50,12 @@ def main():
         path = os.path.join(work, f"lex{seed}.c")
         with open(path, "wb") as f:
             f.write(text.encode("latin-1", errors="replace") if False else text.encode("utf-8"))
+        # Every lexer against the hand-written one: re2c, and the Explorer's
+        # flex, NFA and direct-DFA lexers.
         outs = [subprocess.run([BIN, "--dump-tokens", f"--lexer={k}", path], capture_output=True, timeout=10)
-                for k in ("handwritten", "re2c")]
-        if (outs[0].stdout, outs[0].stderr, outs[0].returncode) != (outs[1].stdout, outs[1].stderr, outs[1].returncode):
+                for k in ("handwritten", "re2c", "flex", "nfa", "direct")]
+        ref = (outs[0].stdout, outs[0].stderr, outs[0].returncode)
+        if any((o.stdout, o.stderr, o.returncode) != ref for o in outs[1:]):
             bad += 1
             print(f"MISMATCH seed {seed}: {path}")
     if not bad:

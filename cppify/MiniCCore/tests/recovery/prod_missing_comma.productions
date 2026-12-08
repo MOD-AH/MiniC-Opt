@@ -1,0 +1,1 @@
+tests/recovery/prod_missing_comma.c:5:19: error: missing ',' between arguments

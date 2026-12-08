@@ -764,7 +764,7 @@ void Sema::visit(ExprStmt& n) {
 }
 
 void Sema::visit(CompoundStmt& n) {
-    symtab_.enterScope();
+    symtab_.enterScope("block", n.line);
     for (auto& d : n.locals) d->accept(*this);
     for (auto& s : n.stmts)  s->accept(*this);
     symtab_.exitScope();
@@ -819,7 +819,7 @@ void Sema::visit(SwitchStmt& n) {
         sink_.add(n.cond->line, n.cond->col, "a switch needs an integer expression");
     bool sawDefault = false;
     std::vector<long long> seen;
-    symtab_.enterScope();          // one block scope shared by every case, as in C
+    symtab_.enterScope("switch", n.line);   // one block scope shared by every case, as in C
     for (auto& cs : n.cases) {
         if (cs.isDefault) {
             if (sawDefault) sink_.add(cs.line, cs.col, "duplicate 'default' in switch");
@@ -888,7 +888,12 @@ void Sema::visit(VarDecl& n) {
                        "array '" + n.name + "' cannot be initialized from a scalar expression; use { ... }");
             checkExpr(*n.init);
         }
-        TypeSpec elemType{n.type.base, false, -1, n.type.ptrDepth};
+        // A copy, not TypeSpec{base, ...}: that dropped intBits and isUnsigned,
+        // so `long long a[] = {5000000000LL}` was converted to a 32-bit int.
+        TypeSpec elemType = n.type;
+        elemType.isArray = false;
+        elemType.arraySize = -1;
+        elemType.extraDims.clear();   // a flattened multi-dimensional list holds scalars
         for (auto& e : n.initList) {
             TypeSpec et = checkExpr(*e);
             if (!assignable(elemType, et, e.get()))
@@ -925,7 +930,13 @@ void Sema::visit(VarDecl& n) {
 }
 
 void Sema::visit(FuncDecl& n) {
-    symtab_.enterScope();      // parameter scope
+    Symbol fn;                 // signatures live in their own table; noted for --dump-scopes
+    fn.kind = SymbolKind::FUNCTION;
+    fn.type = n.returnType;
+    fn.name = n.name;
+    for (const auto& p : n.params) fn.paramTypes.push_back(p.type);
+    symtab_.note(fn);
+    symtab_.enterScope("function " + n.name, n.line);   // parameter scope
     symtab_.resetOffsets();
 
     for (auto& p : n.params) {

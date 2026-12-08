@@ -1,0 +1,1 @@
+tests/recovery/phrase_close_brace_eof.c:6:1: error: expected '}' but found '<end of file>'; inserted '}'

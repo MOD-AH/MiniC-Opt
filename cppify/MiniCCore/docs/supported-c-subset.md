@@ -86,4 +86,4 @@ Closed in roadmap 5.5, pinned by `tests/programs/c_gaps_closed.c`:
 - `sizeof` has type `size_t` (it was `int`), so `-1 < sizeof(int)` is 0.
 - Bytes above 127 in strings are negative `char` values (they were 128–255).
 
-No native code is produced. Programs run on the IR interpreter, twice: unoptimized and optimized.
+Programs run on the IR interpreter, twice: unoptimized and optimized. Since roadmap Phase 6 they can also be built as native Apple arm64 executables (`--run-native`), which must print exactly what the interpreter prints. One difference remains: native loads and stores check only for NULL, while the interpreter also reports an out-of-bounds index.
