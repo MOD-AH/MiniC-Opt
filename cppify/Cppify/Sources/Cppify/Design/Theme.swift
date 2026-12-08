@@ -94,10 +94,16 @@ extension View {
     /// For controls: adds the crisp 1px edge that tells a developer this is
     /// clickable rather than decorative, which borderless glass otherwise hides.
     @ViewBuilder
-    func glassControl(tint: Color? = nil, cornerRadius: CGFloat = 8) -> some View {
+    /// interactive: false for glass around a Menu or Picker. Interactive glass
+    /// animates while the pointer presses it, and a menu runs AppKit's tracking
+    /// loop under that same press, in which SwiftUI updates are flushed inside
+    /// layout: the pairing is the likeliest cause of the 26 Nov crash ("more
+    /// Update Constraints passes than views" while a pop-up menu was open).
+    /// The menu gives its own press feedback, so the glass is decoration only.
+    func glassControl(tint: Color? = nil, cornerRadius: CGFloat = 8, interactive: Bool = true) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius)
         if #available(macOS 26.0, *) {
-            self.glassEffect(Glass.regular.tint(tint?.opacity(0.3)).interactive(), in: shape)
+            self.glassEffect(Glass.regular.tint(tint?.opacity(0.3)).interactive(interactive), in: shape)
                 .overlay(shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
         } else {
             self.background(.regularMaterial, in: shape)

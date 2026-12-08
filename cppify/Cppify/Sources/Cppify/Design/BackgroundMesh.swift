@@ -6,12 +6,21 @@ import SwiftUI
 /// and a compiler UI has to stay responsive during a build. This is a few
 /// blurred gradient blobs whose positions shift only when compiler state
 /// changes, so there is nothing animating while you type.
+///
+/// Nothing may animate forever here. Until 26 Nov the blobs also drifted on
+/// an 18 s `repeatForever` animation, so SwiftUI always wanted another frame
+/// (`NSHostingView.requestUpdate(after:)`). While a pop-up menu tracks the
+/// mouse, AppKit runs those renders inside window layout; on a busy machine a
+/// render finished past the next frame's deadline, asked again within the
+/// same pass, and AppKit threw ("more Update Constraints passes than views").
+/// That crashed the app when Explorer options were changed under load,
+/// reproduced on 26 Nov. The state-change animation below is finite.
 struct BackgroundMesh: View {
     let state: CompilerState
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drift = false
 
     var body: some View {
+        // Blobs move when the compiler starts or finishes, never on their own.
+        let drift = state != .idle
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             ZStack {
@@ -28,14 +37,6 @@ struct BackgroundMesh: View {
                     .offset(x: drift ? w * 0.05 : w * 0.12, y: h * 0.34)
             }
             .animation(.easeInOut(duration: 0.8), value: state)
-            .onAppear {
-                // A single very slow drift, skipped entirely when the system
-                // asks for reduced motion.
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 18).repeatForever(autoreverses: true)) {
-                    drift = true
-                }
-            }
         }
     }
 

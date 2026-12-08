@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Roadmap 5.1: choose the compiler, stage by stage.
 ///
-/// The seven stages are chips, each showing the one implementation in use.
+/// The eight stages are chips, each showing the one implementation in use.
 /// Lexer, parser and execution engine are chosen here; the optimizer is an
 /// ordered list of pass groups; analyses are never chosen, they follow from
 /// the passes (each pass's registry entry says what it requires), so a
@@ -15,8 +15,13 @@ struct PipelinePanel: View {
         VStack(alignment: .leading, spacing: 12) {
             StageChips(model: model)
             HStack(alignment: .top, spacing: 12) {
-                PassEditor(model: model)
-                    .frame(minWidth: 340, maxWidth: .infinity)
+                if model.pipeline.isExplorer {
+                    ExplorerGrid(model: model)
+                        .frame(minWidth: 340, maxWidth: .infinity)
+                } else {
+                    PassEditor(model: model)
+                        .frame(minWidth: 340, maxWidth: .infinity)
+                }
                 AnalysisColumn(model: model)
                     .frame(minWidth: 240, idealWidth: 300, maxWidth: 360)
             }
@@ -27,7 +32,7 @@ struct PipelinePanel: View {
     }
 }
 
-// MARK: - The seven stages
+// MARK: - The eight stages
 
 private struct StageChips: View {
     @Bindable var model: AppModel
@@ -54,9 +59,32 @@ private struct StageChips: View {
                 arrow
                 chooser(7, "Execution", selection: Binding(get: { model.pipeline.engine }, set: { model.pipeline.engine = $0 }),
                         options: [("quad", "quad interpreter"), ("vm", "bytecode VM"), ("ast", "AST interpreter")])
+                arrow
+                // Roadmap 9.1: native code generation; its output is Views ->
+                // Assembly, and Compare runs it. Explorer chooses how (stage 8 rows).
+                chip(8, "Native code", nativeLabel)
+                    .help(nativeHelp)
             }
             .padding(.vertical, 2)
         }
+    }
+
+    /// What builds the native code: under Explorer, the chosen code generator
+    /// and register allocator (the Dragon generator allocates for itself).
+    private var nativeLabel: String {
+        let p = model.pipeline
+        guard p.isExplorer else { return "ARM64 · linear scan" }
+        if p.isel == "dragon" { return "ARM64 · Dragon book" }
+        let isel = ["naive": "naive", "munch": "maximal munch", "dp": "DP tiling"][p.isel].map { $0 + " · " } ?? ""
+        let ra = ["none": "no allocation", "local": "local", "usage": "usage counts", "graph": "graph colouring"][p.regalloc]
+            ?? "linear scan"
+        return "ARM64 · " + isel + ra
+    }
+    private var nativeHelp: String {
+        let p = model.pipeline
+        let id = p.isExplorer && p.isel == "dragon" ? "codegen.dragon"
+            : "regalloc." + (p.isExplorer && p.regalloc != "linear" ? p.regalloc : "linear-scan")
+        return model.techniques.first { $0.id == id }?.description ?? ""
     }
 
     private var arrow: some View {
@@ -64,9 +92,12 @@ private struct StageChips: View {
     }
 
     private func header(_ stage: Int, _ name: String) -> some View {
-        Text("\(stage) \(name.uppercased())")
-            .font(.system(size: 8, weight: .bold)).tracking(0.6)
-            .foregroundStyle(Palette.textDim)
+        HStack(spacing: 4) {
+            Circle().fill(status(stage)).frame(width: 5, height: 5)
+            Text("\(stage) \(name.uppercased())")
+                .font(.system(size: 8, weight: .bold)).tracking(0.6)
+                .foregroundStyle(Palette.textDim)
+        }
     }
 
     /// The registry's one-line note for the technique a chip shows.
@@ -78,13 +109,43 @@ private struct StageChips: View {
         return model.techniques.first { $0.id == id }?.description ?? ""
     }
 
+    /// Roadmap 12.3: a click opens what the stage produced.
     private func chip(_ stage: Int, _ name: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            header(stage, name)
-            Text(value).font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.textSecondary)
+        Button { open(stage) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                header(stage, name)
+                Text(value).font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.textSecondary)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        .buttonStyle(.plain)
+    }
+
+    /// Where each stage's output is shown.
+    private func open(_ stage: Int) {
+        let views: [Int: ViewTab] = [1: .tokens, 2: .ast, 3: .scopes, 4: .ir, 5: .cfg, 8: .assembly]
+        if let v = views[stage] {
+            model.viewTab = v
+            model.selectedTab = .views
+        } else {
+            model.selectedTab = stage == 6 ? .processing : .output
+        }
+    }
+
+    /// Roadmap 12.3: green, the stage ran cleanly; red, it reported the
+    /// errors that stopped the compile (or, for 7 and 8, the run); grey, it
+    /// has not run (nothing compiled yet, or an earlier stage failed).
+    private func status(_ stage: Int) -> Color {
+        guard let r = model.result, model.state != .compiling else { return Palette.textDim.opacity(0.5) }
+        let order = ["lexer": 1, "parser": 2, "sema": 3]
+        if let failed = r.diagnostics.compactMap({ order[$0.stage] }).min() {
+            return stage < failed ? Palette.insertGreen : stage == failed ? Palette.errorRed : Palette.textDim.opacity(0.5)
+        }
+        if stage == 8 && r.arm64Error != nil { return Palette.errorRed }
+        if stage == 7 && (model.state == .executionFailed || model.state == .mismatch) { return Palette.errorRed }
+        return Palette.insertGreen
     }
 
     private func chooser(_ stage: Int, _ name: String, selection: Binding<String>,
@@ -105,7 +166,7 @@ private struct StageChips: View {
             .fixedSize()
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .glassControl(tint: Palette.type, cornerRadius: 8)
+        .glassControl(tint: Palette.type, cornerRadius: 8, interactive: false)
         .help(note(stage, selection.wrappedValue))
     }
 }
@@ -122,6 +183,7 @@ private struct PassEditor: View {
                 Picker("Preset", selection: Binding(get: { model.pipeline.preset },
                                                     set: { model.pipeline.apply(preset: $0) })) {
                     ForEach(PipelineSettings.presets, id: \.self) { Text($0.capitalized).tag($0) }
+                    Text("Explorer").tag("explorer")
                     Text("Custom").tag("custom")
                 }
                 .frame(width: 190)

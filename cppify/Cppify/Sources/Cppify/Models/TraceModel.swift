@@ -59,11 +59,64 @@ struct EngineResult: Codable, Hashable {
     let ms: Double
 }
 
-/// The AST reference interpreter and the bytecode VM (roadmap 3.1, 3.2).
+/// The native executable (roadmap 9.2). `ms` is the program's own run, timed
+/// inside the executable; `buildMs` is assembling and linking it.
+struct NativeResult: Codable, Hashable {
+    let exitCode: Int
+    let output: String
+    let ms: Double
+    let buildMs: Double
+}
+
+/// The AST reference interpreter and the bytecode VM (roadmap 3.1, 3.2), and
+/// the native executable when the compiler was asked for it (--trace-native).
 struct EngineReport: Codable, Hashable {
     let reference: EngineResult
     let vm: EngineResult
+    /// The stack bytecode VM (Explorer, stage 7); absent from older compilers.
+    let stackvm: EngineResult?
+    let native: NativeResult?
+    /// Why there is no native run: no toolchain, not Apple arm64, link failed.
+    let nativeError: String?
     let allAgree: Bool
+}
+
+struct IRViewInfo: Codable, Hashable {
+    let kind: String
+    let functions: [FunctionLines]
+}
+
+struct ParserReportInfo: Codable, Hashable {
+    let method: String
+    let states: Int
+    let rules: Int
+    let terminals: Int
+    let nonterminals: Int
+    let conflictCount: Int
+    let conflicts: [String]
+    let resolved: [String]
+    let notes: [String]
+    let steps: [String]
+    let parsed: Bool
+    let accepted: Bool
+}
+
+struct LexerReportInfo: Codable, Hashable {
+    let rules: Int
+    let byteClasses: Int
+    let nfaStates: Int
+    let subsetStates: Int
+    let minimizedStates: Int
+    let directStates: Int
+    let directMinimizedStates: Int
+    let positions: Int
+}
+
+struct SolverStats: Codable, Hashable {
+    let solves: Int
+    let visits: Int
+    let sweeps: Int
+    let domRounds: Int
 }
 
 struct FrontEndInfo: Codable, Hashable {
@@ -78,6 +131,11 @@ struct BenchResult: Codable, Hashable {
     let quadMs: Double
     let vmMs: Double
     let astMs: Double
+    let stackMs: Double?
+    /// The native executable's own time per run, and the one-off build (roadmap 9.2).
+    let nativeMs: Double?
+    let nativeBuildMs: Double?
+    let nativeError: String?
     let agree: Bool
 }
 
@@ -178,9 +236,43 @@ struct AnalysisCount: Codable, Hashable {
     let reused: Int
 }
 
+/// Explorer stage 4's view: one scope of the symbol table as semantic
+/// analysis entered it, and what it declared (`minic --dump-scopes`).
+struct ScopeInfo: Codable, Hashable {
+    let what: String       // "global", "function main", "block", "switch"
+    let line: Int
+    let parent: Int        // index of the enclosing scope; -1 for the global one
+    let symbols: [ScopeSymbol]
+}
+
+struct ScopeSymbol: Codable, Hashable {
+    let kind: String       // variable, parameter, function
+    let name: String
+    let text: String       // e.g. "variable int x   slot 2", as --dump-scopes prints it
+}
+
+/// Roadmap 11.4: one live interval and where register allocation put it.
+struct AllocatedInterval: Codable, Hashable {
+    let name: String
+    let start: Int        // quad position; -1 is the prologue
+    let end: Int
+    let crossesCall: Bool
+    let reg: String       // "" = the name's frame slot
+}
+
+struct FunctionAllocation: Codable, Hashable, Identifiable {
+    var id: String { function }
+    let function: String
+    let method: String    // the --regalloc choice, or "dragon"
+    let quads: Int
+    let intervals: [AllocatedInterval]
+}
+
 struct CompileResult: Codable {
     let ok: Bool
     let diagnostics: [Diagnostic]
+    let scopes: [ScopeInfo]?
+    let regalloc: [FunctionAllocation]?
     let source: String?
     let trace: [FunctionTrace]?
     let metrics: Metrics?
@@ -197,6 +289,20 @@ struct CompileResult: Codable {
     let ssa: [FunctionLines]?
     let timingsMs: [String: Double]?
     let analyses: [String: AnalysisCount]?
+    /// The native back end's assembly for the optimized IR, with `// line N`
+    /// markers (roadmap 9.2), or why it could not be produced.
+    let arm64: String?
+    let arm64Error: String?
+    /// Explorer (26 Nov): every stage choice in force, the optimized IR in the
+    /// chosen view, and how much work the data-flow solver and dominator
+    /// computation did.
+    let choices: [String: String]?
+    let irView: IRViewInfo?
+    let solverStats: SolverStats?
+    /// A table-driven parser's facts and its parse (--parser=ll1|lr0|slr|lalr|clr),
+    /// and the automata a flex, NFA or direct-DFA lexer scans with.
+    let parserReport: ParserReportInfo?
+    let lexerReport: LexerReportInfo?
     /// Present only when the compiler could not open the file at all.
     let error: String?
 }
