@@ -231,6 +231,33 @@ TEST(pipeline_rejects_bad_repeat_and_keys) {
     CHECK(!parsePipelineConfig(R"({"groups":[{"passes":["fold"]}]})" "x", p, err));
 }
 
+// A stepping view maps every quad to a source line. Strength reduction and
+// out-of-SSA create quads of their own; they must carry a line too.
+TEST(pipeline_presets_leave_no_quad_without_a_line) {
+    const char* src =
+        "int main() {\n"
+        "  int i; int s;\n"
+        "  s = 0;\n"
+        "  for (i = 0; i < 10; i = i + 1) {\n"
+        "    s = s + i * 4;\n"
+        "  }\n"
+        "  return s;\n"
+        "}\n";
+    for (const char* preset : {"classic", "optimized"}) {
+        Pipeline p;
+        std::string err;
+        CHECK(presetPipeline(preset, p, err));
+        CFG c(th::funcOf(src));
+        PipelineRun run;
+        runPipeline(c, p, {}, "main", true, nullptr, run);
+        int lineless = 0;
+        for (const auto& b : c.blocks())
+            for (const Quad& q : b.code)
+                if (q.op != Op::LABEL && q.srcLine <= 0) ++lineless;
+        CHECK_EQ(lineless, 0);
+    }
+}
+
 TEST(pipeline_keeps_order_and_repeats) {
     Pipeline p;
     std::string err;

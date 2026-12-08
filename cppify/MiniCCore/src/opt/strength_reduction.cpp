@@ -183,11 +183,14 @@ public:
                     // The induction variable's own operand, not a rebuilt one:
                     // a global `i` read as a temporary would read the frame,
                     // not the global, and start the mirror at 0.
-                    Quad init; init.op = Op::MUL; init.arg1 = cfg.block(updateBlock).code[static_cast<size_t>(updateIdx)].result;
-                    init.arg2 = mkI(k); init.result = mkVar(m); init.ty = kty;
-                    appendToPreheader(cfg, lp.preheader, {init});
+                    // Both new quads take the update's line: they exist only because of it.
+                    const Quad& upd = cfg.block(updateBlock).code[static_cast<size_t>(updateIdx)];
+                    Quad init; init.op = Op::MUL; init.arg1 = upd.result;
+                    init.arg2 = mkI(k); init.result = mkVar(m); init.ty = kty; init.srcLine = upd.srcLine;
                     // Immediately after i's own update: m = m + step*K.
                     Quad bump; bump.op = Op::ADD; bump.arg1 = mkVar(m); bump.arg2 = mkI(step * k); bump.result = mkVar(m); bump.ty = kty;
+                    bump.srcLine = upd.srcLine;
+                    appendToPreheader(cfg, lp.preheader, {init});
                     cfg.block(updateBlock).code.insert(cfg.block(updateBlock).code.begin() + updateIdx + 1, bump);
 
                     // Rewrite every `i*K`/`K*i` in the loop to `= m`. The
