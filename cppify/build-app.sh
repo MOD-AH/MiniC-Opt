@@ -64,8 +64,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key>              <string>Cppify</string>
     <key>CFBundleDisplayName</key>       <string>Cppify</string>
     <key>CFBundleIdentifier</key>        <string>local.minicopt.cppify</string>
-    <key>CFBundleVersion</key>           <string>1.0</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key>           <string>1.1</string>
+    <key>CFBundleShortVersionString</key><string>1.1</string>
     <key>CFBundlePackageType</key>       <string>APPL</string>
     <key>CFBundleExecutable</key>        <string>Cppify</string>
     <key>CFBundleIconFile</key>          <string>AppIcon</string>
