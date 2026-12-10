@@ -294,12 +294,23 @@ else echo "  (Bison 3.8 not installed: generated parser not re-checked)"; fi
 # The Explorer's flex, NFA and direct-DFA lexers share one rule list.
 if command -v flex > /dev/null 2>&1 && flex --version | grep -q ' 2\.6'; then
   tmp="$(mktemp -d)"; mkdir -p "$tmp/src/lexer"
-  ( cd "$tmp" && python3 "$ROOT/scripts/gen_lexers.py" flex > /dev/null 2>&1 )
+  ( cd "$tmp" && python3 "$ROOT/scripts/gen_lexers.py" flex > "$tmp/gen.log" 2>&1 )
   if cmp -s "$tmp/src/lexer/token_rules.cpp" src/lexer/token_rules.cpp &&
      cmp -s "$tmp/src/lexer/lexer_flex.l" src/lexer/lexer_flex.l &&
      cmp -s "$tmp/src/lexer/lexer_flex.cpp" src/lexer/lexer_flex.cpp; then
     ok "src/lexer/{token_rules.cpp,lexer_flex.l,lexer_flex.cpp} are what scripts/gen_lexers.py and flex 2.6 generate"
-  else no "the Explorer's lexer rules are stale: python3 scripts/gen_lexers.py"; fi
+  else
+    no "the Explorer's lexer rules are stale: python3 scripts/gen_lexers.py"
+    # Say which file and how: a bare "stale" cannot tell a real edit from a
+    # different flex build or a crashed generator.
+    echo "    flex: $(command -v flex) ($(flex --version 2>&1)); $(python3 --version 2>&1)"
+    sed 's/^/    gen: /' "$tmp/gen.log" | head -10
+    for g in token_rules.cpp lexer_flex.l lexer_flex.cpp; do
+      cmp -s "$tmp/src/lexer/$g" "src/lexer/$g" && continue
+      echo "    differs: src/lexer/$g"
+      diff -u "src/lexer/$g" "$tmp/src/lexer/$g" 2>&1 | head -40 | sed 's/^/      /'
+    done
+  fi
   rm -rf "$tmp"
 else echo "  (flex 2.6 not installed: generated flex lexer not re-checked)"; fi
 lexdiff=0; astdiff=0; posdiff=0; files=0
