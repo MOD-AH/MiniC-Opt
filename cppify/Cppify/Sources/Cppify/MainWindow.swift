@@ -31,7 +31,10 @@ struct MainWindow: View {
                             EditorHeader(model: model)
                             CodeEditor(text: $model.source,
                                        errorLines: model.errorLines,
-                                       highlightedLine: model.highlightedLine)
+                                       highlightedLine: model.highlightedLine,
+                                       onCursorLine: { [model] line in
+                                           if model.cursorLine != line { model.cursorLine = line }
+                                       })
                             InputPanel(model: model)
                         }
                         .opaqueSurface()
@@ -60,16 +63,27 @@ private struct Toolbar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Button {
-                Task { await model.compileAndRun() }
-            } label: {
-                Label("Run", systemImage: "play.fill")
-                    .padding(.horizontal, 14).padding(.vertical, 7)
+            if model.state == .compiling {
+                Button {
+                    model.stop()
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                }
+                .buttonStyle(.plain)
+                .glassControl(tint: Palette.errorRed)
+                .help("Stop the compile and the running program (⌘.)")
+            } else {
+                Button {
+                    Task { await model.compileAndRun() }
+                } label: {
+                    Label("Run", systemImage: "play.fill")
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                }
+                .buttonStyle(.plain)
+                .glassControl(tint: Palette.insertGreen)
+                .help("Compile, optimize and interpret (⌘R)")
             }
-            .buttonStyle(.plain)
-            .glassControl(tint: Palette.insertGreen)
-            .disabled(model.state == .compiling)
-            .help("Compile, optimize and interpret (⌘R)")
 
             Button {
                 model.optimizationOn.toggle()
@@ -81,6 +95,17 @@ private struct Toolbar: View {
             .buttonStyle(.plain)
             .glassControl(tint: model.optimizationOn ? Palette.type : nil)
             .help("Equivalent to --no-opt when off")
+
+            Button {
+                model.pipeline.nativeChecks.toggle()
+            } label: {
+                Label(model.pipeline.nativeChecks ? "Bounds Checks On" : "Bounds Checks Off",
+                      systemImage: model.pipeline.nativeChecks ? "checkmark.shield.fill" : "shield.slash")
+                    .padding(.horizontal, 14).padding(.vertical, 7)
+            }
+            .buttonStyle(.plain)
+            .glassControl(tint: model.pipeline.nativeChecks ? Palette.insertGreen : nil)
+            .help("Native code checks every array index and stops, like the interpreter, on one out of bounds (--native-checks). Off: a stray index reads or overwrites neighbouring memory.")
 
             if model.runStartedAt != nil {
                 RunTimerPill(model: model)
@@ -252,6 +277,12 @@ private struct EditorHeader: View {
             Text(model.documentURL?.lastPathComponent ?? "untitled.c")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Palette.textSecondary)
+            if model.isDirty {
+                Text("●  Edited")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Palette.textDim)
+                    .help("Unsaved changes: New, Open, a sample or Quit will ask before discarding them.")
+            }
             if !model.diagnostics.isEmpty {
                 Text("\(model.diagnostics.count) error\(model.diagnostics.count == 1 ? "" : "s")")
                     .font(.system(size: 11))
@@ -297,6 +328,7 @@ private struct Inspector: View {
                     get: { model.pipeline.preset },
                     set: { model.pipeline.apply(preset: $0) })) {
                     ForEach(PipelineSettings.presets, id: \.self) { Text($0.capitalized).tag($0) }
+                    Text("Explorer").tag("explorer")
                     if model.pipeline.preset == "custom" { Text("Custom").tag("custom") }
                 }
                 .labelsHidden()

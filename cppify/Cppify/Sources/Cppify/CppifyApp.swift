@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct CppifyApp: App {
     @State private var model = AppModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
         SnapshotRenderer.runIfRequested()   // exits when asked to; otherwise does nothing
@@ -19,8 +20,16 @@ struct CppifyApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New") { model.newDocument() }.keyboardShortcut("n")
                 Button("Open…") { model.openDocument() }.keyboardShortcut("o")
+                Menu("Open Recent") {
+                    ForEach(model.recentFiles, id: \.self) { url in
+                        Button(url.lastPathComponent) { model.open(url) }
+                    }
+                    Divider()
+                    Button("Clear Menu") { model.recentFiles = [] }.disabled(model.recentFiles.isEmpty)
+                }
                 Button("Save") { model.saveDocument() }.keyboardShortcut("s")
             }
+            TextEditingCommands()   // Edit → Find…, Find and Replace…, Find Next (roadmap 12.1)
             CommandMenu("Samples") {
                 ForEach(model.samples) { sample in
                     Button(sample.name) { model.load(sample) }
@@ -30,15 +39,32 @@ struct CppifyApp: App {
                 Button("Run") { Task { await model.compileAndRun() } }
                     .keyboardShortcut("r")
                     .disabled(model.state == .compiling)
+                Button("Stop") { model.stop() }
+                    .keyboardShortcut(".")
+                    .disabled(model.state != .compiling)
             }
         }
+    }
+}
+
+/// Asks before quitting with unsaved edits (roadmap 12.1).
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated { AppModel.current?.confirmDiscard() ?? true } ? .terminateNow : .terminateCancel
     }
 }
 
 @Observable
 @MainActor
 final class AppModel {
+    /// The one model, for the app delegate's quit check.
+    static weak var current: AppModel?
+
     var source: String = AppModel.starterProgram
+    /// The text as last opened, saved or loaded: edits since then would be lost
+    /// by New, Open, a sample or Quit, so those ask first (roadmap 12.1).
+    var savedSource: String = AppModel.starterProgram
+    var isDirty: Bool { source != savedSource }
     /// Supplied to the program's stdin, one value per line, for read_int().
     var programInput: String = ""
     var documentURL: URL?
@@ -46,6 +72,7 @@ final class AppModel {
 
     var result: CompileResult?
     var clang: ClangComparison?
+    var clangUnavailable: String?        // set when the toolchain itself is missing (Phase A step 9)
     var serviceError: String?
 
     // Timing of the latest Run, shown by the toolbar timer. Measured, never
@@ -56,9 +83,18 @@ final class AppModel {
     var comparing = false
     var timedOut = false
 
-    var optimizationOn = true
+    var optimizationOn = true { didSet { UserDefaults.standard.set(optimizationOn, forKey: "optimizationOn") } }
+    /// Files opened or saved, newest first (File → Open Recent, roadmap 12.2).
+    var recentFiles: [URL] = (UserDefaults.standard.stringArray(forKey: "recentFiles") ?? []).map { URL(fileURLWithPath: $0) } {
+        didSet { UserDefaults.standard.set(recentFiles.map(\.path), forKey: "recentFiles") }
+    }
     /// What the Pipeline tab chose (roadmap 5.1).
-    var pipeline = PipelineSettings.safeDefaults
+    var pipeline = PipelineSettings.safeDefaults {
+        didSet {
+            // Remembered across launches (roadmap 12.2).
+            if let data = try? JSONEncoder().encode(pipeline) { UserDefaults.standard.set(data, forKey: "pipeline") }
+        }
+    }
     /// The compiler's technique registry, read once at launch.
     var techniques: [Technique] = []
     var viewTab: ViewTab = .tokens
@@ -72,14 +108,83 @@ final class AppModel {
     var selection: PassSelection?
     /// Line the editor should scroll to and mark, set by clicking an edit.
     var highlightedLine: Int?
+    /// Line holding the editor's cursor; Views → Assembly marks its code (11.5).
+    var cursorLine: Int?
 
     private let service = CompilerService()
 
     init() {
-        Task { self.techniques = await service.techniques() }
+        AppModel.current = self
+        // Settings saved by an earlier launch. Unreadable ones (an older
+        // format) fall back to the defaults rather than failing the launch.
+        if let data = UserDefaults.standard.data(forKey: "pipeline"),
+           let saved = try? JSONDecoder().decode(PipelineSettings.self, from: data) {
+            pipeline = saved
+        }
+        if UserDefaults.standard.object(forKey: "optimizationOn") != nil {
+            optimizationOn = UserDefaults.standard.bool(forKey: "optimizationOn")
+        }
+        Task {
+            self.techniques = await service.techniques()
+            self.dropUnknownChoices()
+        }
     }
 
+    /// A remembered Explorer choice this compiler no longer offers goes back
+    /// to its default, so an upgrade cannot leave a flag every compile rejects.
+    private func dropUnknownChoices() {
+        guard !techniques.isEmpty else { return }
+        for row in PipelineSettings.explorerRows {
+            let value = pipeline[keyPath: row.key]
+            if value.isEmpty { continue }   // recovery "": the parser's own
+            let known = techniques.contains { $0.kind == row.kind && $0.choiceValue == value && $0.available }
+            if !known { pipeline[keyPath: row.key] = PipelineSettings.safeDefaults[keyPath: row.key] }
+        }
+    }
+
+    private func noteRecent(_ url: URL) {
+        recentFiles = [url] + recentFiles.filter { $0 != url }.prefix(9)
+    }
+
+    /// File → Open Recent.
+    func open(_ url: URL) {
+        guard confirmDiscard() else { return }
+        let text: String
+        do {
+            text = try String(contentsOf: url, encoding: .utf8)
+        } catch {
+            recentFiles.removeAll { $0 == url }
+            showError("Couldn't open \(url.lastPathComponent)", error)
+            return
+        }
+        source = text
+        savedSource = text
+        documentURL = url
+        noteRecent(url)
+        result = nil; clang = nil; clangUnavailable = nil; state = .idle
+    }
+
+    /// Ends the running compile and program (and the clang comparison).
+    func stop() { service.cancelRuns() }
+
     /// Times the three engines on the current program (Benchmark view).
+    /// Roadmap 11.3: every preset's instruction counts on this program.
+    var presetMetrics: [CompilerService.PresetMetrics]?
+    var presetMetricsRunning = false
+    var presetMetricsError: String?
+
+    func comparePresets() async {
+        presetMetricsRunning = true
+        presetMetricsError = nil
+        defer { presetMetricsRunning = false }
+        do {
+            presetMetrics = try await service.comparePresets(source: source, stdin: programInput)
+        } catch {
+            presetMetrics = nil
+            presetMetricsError = error.localizedDescription
+        }
+    }
+
     func runBenchmark() async {
         benchRunning = true
         benchError = nil
@@ -125,7 +230,7 @@ final class AppModel {
     func compileAndRun() async {
         state = .compiling
         serviceError = nil
-        clang = nil
+        clang = nil; clangUnavailable = nil
         selection = nil
         highlightedLine = nil
         compileSeconds = nil
@@ -138,10 +243,11 @@ final class AppModel {
         // now and overlaps the compile instead of waiting behind it.
         let snapshot = source
         comparing = true
-        let comparison = Task { () -> (ClangComparison?, Double) in
+        let comparison = Task { () -> (ClangComparison?, String?, Double) in
             let t0 = Date()
             let c = await service.compareWithClang(source: snapshot)
-            return (c, Date().timeIntervalSince(t0))
+            let why = c == nil ? await service.toolchainProblem() : nil
+            return (c, why, Date().timeIntervalSince(t0))
         }
 
         do {
@@ -152,6 +258,8 @@ final class AppModel {
             compileSeconds = Date().timeIntervalSince(started)
             result = r
             bench = nil
+            presetMetrics = nil
+            presetMetricsError = nil
             state = AppModel.outcome(of: r, subsetIssues: !subsetIssues.isEmpty)
             if !r.ok { selectedTab = .problems }
             if state == .executionFailed || state == .mismatch { selectedTab = .output }
@@ -166,12 +274,18 @@ final class AppModel {
                         }
                     }
                 }
-                let (c, secs) = await comparison.value
+                let (c, why, secs) = await comparison.value
                 // Only keep it if no newer Run has started meanwhile.
-                if runStartedAt == started { clang = c; compareSeconds = secs }
+                if runStartedAt == started { clang = c; clangUnavailable = why; compareSeconds = secs }
             } else {
                 comparison.cancel()
             }
+        } catch CompilerService.ServiceError.cancelled {
+            // Stop (roadmap 12.5): back to where Run started; the previous
+            // result, if any, stays on screen.
+            compileSeconds = nil
+            state = result.map { AppModel.outcome(of: $0, subsetIssues: !subsetIssues.isEmpty) } ?? .idle
+            comparison.cancel()
         } catch {
             compileSeconds = Date().timeIntervalSince(started)
             if case CompilerService.ServiceError.timedOut = error { timedOut = true }
@@ -202,44 +316,94 @@ final class AppModel {
             .sorted { $0.name < $1.name }
     }
 
+    /// True when the editor's text may be replaced: nothing unsaved, or the
+    /// user saved it or chose to discard it.
+    func confirmDiscard() -> Bool {
+        guard isDirty else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Save changes to \(documentURL?.lastPathComponent ?? "untitled.c")?"
+        alert.informativeText = "Your edits will be lost if you don't save them."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Don't Save")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return saveDocument()
+        case .alertSecondButtonReturn: return true
+        default: return false
+        }
+    }
+
     func load(_ sample: Sample) {
+        guard confirmDiscard() else { return }
         guard let text = try? String(contentsOf: sample.url, encoding: .utf8) else { return }
         source = text
+        savedSource = text
         documentURL = nil
-        result = nil; clang = nil; state = .idle
+        result = nil; clang = nil; clangUnavailable = nil; state = .idle
         // Interactive samples need input; seed something sensible so Run works
         // immediately rather than failing on end-of-input.
         programInput = SubsetAdvisor.usesInput(text) ? "7\n1\n3\n5\n7\n9\n11\n13\n11\n" : ""
     }
 
     func newDocument() {
+        guard confirmDiscard() else { return }
         source = AppModel.starterProgram
+        savedSource = source
         documentURL = nil
-        result = nil; clang = nil; state = .idle
+        result = nil; clang = nil; clangUnavailable = nil; state = .idle
     }
 
     func openDocument() {
+        guard confirmDiscard() else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.cSource]
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url,
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-        source = text
-        documentURL = url
-        result = nil; clang = nil; state = .idle
-    }
-
-    func saveDocument() {
-        if let url = documentURL {
-            try? source.write(to: url, atomically: true, encoding: .utf8)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let text: String
+        do {
+            text = try String(contentsOf: url, encoding: .utf8)
+        } catch {
+            showError("Couldn't open \(url.lastPathComponent)", error)
             return
         }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.cSource]
-        panel.nameFieldStringValue = "program.c"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? source.write(to: url, atomically: true, encoding: .utf8)
+        source = text
+        savedSource = text
         documentURL = url
+        noteRecent(url)
+        result = nil; clang = nil; clangUnavailable = nil; state = .idle
+    }
+
+    /// Saves the editor's text; false if the user cancelled or the write failed
+    /// (which is reported, never swallowed).
+    @discardableResult
+    func saveDocument() -> Bool {
+        var url = documentURL
+        if url == nil {
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.cSource]
+            panel.nameFieldStringValue = "program.c"
+            guard panel.runModal() == .OK else { return false }
+            url = panel.url
+        }
+        guard let target = url else { return false }
+        do {
+            try source.write(to: target, atomically: true, encoding: .utf8)
+        } catch {
+            showError("Couldn't save \(target.lastPathComponent)", error)
+            return false
+        }
+        documentURL = target
+        savedSource = source
+        noteRecent(target)
+        return true
+    }
+
+    private func showError(_ title: String, _ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = error.localizedDescription
+        alert.alertStyle = .warning
+        alert.runModal()
     }
 
     static let starterProgram = """
@@ -269,7 +433,8 @@ struct PassSelection: Equatable, Hashable {
 
 /// The views of roadmap 5.2, inside the Views tab.
 enum ViewTab: String, CaseIterable, Identifiable {
-    case tokens = "Tokens", ast = "AST", cfg = "CFG", ssa = "SSA IR", compare = "Compare", benchmark = "Benchmark"
+    case tokens = "Tokens", ast = "AST", scopes = "Scopes", cfg = "CFG", ssa = "SSA IR", ir = "IR", parser = "Parser", assembly = "Assembly", registers = "Registers", compare = "Compare",
+         benchmark = "Benchmark"
     var id: String { rawValue }
 }
 

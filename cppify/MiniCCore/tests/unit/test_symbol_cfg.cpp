@@ -297,3 +297,32 @@ TEST(cfg_toDot_mentions_every_block) {
     for (size_t i = 0; i < c.blocks().size(); ++i)
         CHECK(dot.find("B" + std::to_string(i)) != std::string::npos);
 }
+
+// ---- Explorer stage 4: the scope view (--dump-scopes) ----------------------
+
+TEST(symtab_records_outlive_their_scopes) {
+    minic::SymbolTable st;
+    st.enterScope("block", 7);
+    CHECK(st.declare(var("x")));
+    st.exitScope();
+    CHECK(st.lookup("x") == nullptr);   // gone for lookups...
+    CHECK(st.records().size() == 2);     // ...but kept, with its context, for the view
+    CHECK(st.records()[1].what == "block" && st.records()[1].line == 7 && st.records()[1].parent == 0);
+    CHECK(st.records()[1].symbols.size() == 1 && st.records()[1].symbols[0].name == "x");
+}
+
+TEST(sema_scopes_nest_as_entered_and_show_shadowing) {
+    auto pr = th::parse("int g;\nint f(int n) {\n  int x = n;\n  { int x = 2; g = x; }\n  return x;\n}\n");
+    CHECK(pr.errors.empty());
+    minic::Sema sema;
+    CHECK(sema.analyze(*pr.program));
+    const auto& r = sema.scopes();
+    CHECK(r.size() == 4);   // global, function f (its parameters), f's body, the inner block
+    CHECK(r[0].what == "global" && r[0].parent == -1 && r[0].symbols.size() == 2);
+    CHECK(r[0].symbols[0].name == "g" && r[0].symbols[1].kind == minic::SymbolKind::FUNCTION);
+    CHECK(r[1].what == "function f" && r[1].parent == 0 && r[1].line == 2);
+    CHECK(r[1].symbols.size() == 1 && r[1].symbols[0].kind == minic::SymbolKind::PARAMETER);
+    CHECK(r[2].parent == 1 && r[2].symbols.size() == 1 && r[2].symbols[0].name == "x");
+    CHECK(r[3].parent == 2 && r[3].symbols.size() == 1 && r[3].symbols[0].name == "x");
+    CHECK(r[3].symbols[0].offset != r[2].symbols[0].offset);   // the inner x is a different variable
+}

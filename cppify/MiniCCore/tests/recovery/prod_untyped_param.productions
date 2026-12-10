@@ -1,0 +1,2 @@
+tests/recovery/prod_untyped_param.c:3:9: error: parameter 'a' has no type; assumed int
+tests/recovery/prod_untyped_param.c:3:12: error: parameter 'b' has no type; assumed int

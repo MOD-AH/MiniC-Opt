@@ -18,8 +18,13 @@ struct ViewsPanel: View {
                 case .tokens:    TokensView(model: model)
                 case .ast:       TextView(text: model.result?.ast,
                                           empty: "The AST appears once the program parses.")
+                case .scopes:    ScopesView(model: model)
                 case .cfg:       CFGView(model: model)
                 case .ssa:       SSAView(model: model)
+                case .ir:        IRView(model: model)
+                case .parser:    ParserView(model: model)
+                case .assembly:  AssemblyView(model: model)
+                case .registers: RegistersView(model: model)
                 case .compare:   CompareView(model: model)
                 case .benchmark: BenchmarkView(model: model)
                 }
@@ -36,6 +41,195 @@ private func placeholder(_ text: String) -> some View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
 }
 
+// MARK: - Preset comparison (roadmap 11.3)
+
+/// What each preset buys on this program: IR instructions after its passes,
+/// and instructions the interpreter executed, against no optimization.
+private struct PresetComparison: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Button {
+                    Task { await model.comparePresets() }
+                } label: {
+                    Label(model.presetMetricsRunning ? "Comparing…" : "Compare presets", systemImage: "chart.bar.xaxis")
+                }
+                .disabled(model.presetMetricsRunning)
+                Text("Each preset on this program: instructions in the IR, and instructions the interpreter executed.")
+                    .font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
+                Spacer()
+            }
+            .font(.system(size: 11))
+            if let err = model.presetMetricsError {
+                Text(err).font(.system(size: 11)).foregroundStyle(Palette.errorRed)
+            }
+            if let rows = model.presetMetrics, let base = rows.first {
+                let maxDyn = max(rows.compactMap(\.dynamicAfter).max() ?? 1, 1)
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
+                    GridRow {
+                        Text("Preset"); Text("IR instructions"); Text("Executed"); Text("")
+                    }
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.textDim)
+                    ForEach(rows) { r in
+                        GridRow {
+                            Text(r.preset.capitalized).font(.system(size: 11, weight: .medium))
+                            Text("\(r.staticAfter)  \(change(r.staticAfter, base.staticBefore))")
+                                .font(.system(size: 11, design: .monospaced))
+                            Text(r.dynamicAfter.map { "\($0)  \(change($0, base.dynamicBefore ?? $0))" }
+                                 ?? r.runtimeError.map { "stopped: \($0)" } ?? "did not finish")
+                                .font(.system(size: 11, design: .monospaced))
+                            if let d = r.dynamicAfter {
+                                RoundedRectangle(cornerRadius: 3).fill(Palette.type)
+                                    .frame(width: max(3, 220 * CGFloat(d) / CGFloat(maxDyn)), height: 10)
+                            } else {
+                                Text("")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// "−18.2%" against no optimization, or "" when equal.
+    private func change(_ v: Int, _ base: Int) -> String {
+        guard base > 0, v != base else { return "" }
+        return String(format: "%+.1f%%", 100 * Double(v - base) / Double(base)).replacingOccurrences(of: "-", with: "−")
+    }
+}
+
+// MARK: - Registers
+
+/// Roadmap 11.4: what register allocation decided. Each name's live interval
+/// is a bar over the function's quads, labelled with its register; a name
+/// left in memory is grey. A value live across a call may only take a
+/// callee-saved register (x19-x27, d8-d15), which is why those cluster on
+/// the bars marked "across a call".
+private struct RegistersView: View {
+    @Bindable var model: AppModel
+    @State private var functionName = ""
+
+    private static let methods = ["linear": "linear scan", "graph": "graph colouring", "usage": "usage counts",
+                                  "local": "local, per block", "none": "no allocation",
+                                  "dragon": "Dragon book descriptors"]
+
+    var body: some View {
+        if let fns = model.result?.regalloc?.filter({ $0.quads > 0 }), !fns.isEmpty {
+            let fn = fns.first { $0.function == functionName } ?? fns.first { $0.function == "main" } ?? fns[0]
+            let inRegs = fn.intervals.filter { !$0.reg.isEmpty }.count
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Picker("Function", selection: Binding(get: { fn.function }, set: { functionName = $0 })) {
+                        ForEach(fns) { Text($0.function).tag($0.function) }
+                    }
+                    .frame(width: 220)
+                    Text(RegistersView.methods[fn.method] ?? fn.method).font(.system(size: 11, weight: .semibold))
+                    Text(fn.method == "dragon"
+                         ? "Every name lives in memory; the Dragon book generator caches values in registers one basic block at a time."
+                         : "\(fn.intervals.count) names: \(inRegs) in registers, \(fn.intervals.count - inRegs) in memory")
+                        .font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
+                    Spacer()
+                }
+                .font(.system(size: 11))
+                .padding(.horizontal, 10)
+                AdaptiveScroll {
+                    LazyVStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(fn.intervals.enumerated()), id: \.offset) { _, iv in
+                            row(iv, quads: max(fn.quads, 1))
+                        }
+                    }
+                    .padding(12)
+                }
+            }
+        } else {
+            placeholder("Register allocation appears once the program compiles to native code (Views → Assembly).")
+        }
+    }
+
+    private func row(_ iv: AllocatedInterval, quads: Int) -> some View {
+        let color: Color = iv.reg.isEmpty ? Palette.textDim : iv.reg.hasPrefix("d") ? Palette.changeAmber : Palette.type
+        let lo = CGFloat(max(iv.start, 0)) / CGFloat(quads), hi = CGFloat(min(iv.end + 1, quads)) / CGFloat(quads)
+        return HStack(spacing: 8) {
+            Text(iv.name).font(.system(size: 11, design: .monospaced)).frame(width: 110, alignment: .leading)
+                .lineLimit(1)
+            GeometryReader { geo in
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(color.opacity(iv.reg.isEmpty ? 0.35 : 0.8))
+                    .frame(width: max(3, geo.size.width * (hi - lo)), height: 12)
+                    .offset(x: geo.size.width * lo, y: 2)
+            }
+            .frame(height: 16)
+            Text(iv.reg.isEmpty ? "memory" : iv.reg)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(iv.reg.isEmpty ? Palette.textDim : Palette.textPrimary)
+                .frame(width: 60, alignment: .leading)
+            Text(iv.crossesCall ? "across a call" : "")
+                .font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
+                .frame(width: 80, alignment: .leading)
+        }
+        .help("\(iv.name): live from quad \(iv.start) to \(iv.end)\(iv.crossesCall ? ", across a call" : "")")
+    }
+}
+
+// MARK: - Scopes
+
+/// Explorer stage 4's view: the symbol table's scopes, nested as semantic
+/// analysis entered them, each with what it declared. A name declared in an
+/// inner scope shadows the same name further out; slots are frame positions.
+private struct ScopesView: View {
+    @Bindable var model: AppModel
+
+    private struct Row: Identifiable {
+        let id: Int
+        let depth: Int
+        let text: String
+        let header: Bool
+        let kind: String
+    }
+
+    private var rows: [Row] {
+        guard let scopes = model.result?.scopes, !scopes.isEmpty else { return [] }
+        var kids = Array(repeating: [Int](), count: scopes.count)
+        for (i, s) in scopes.enumerated() where s.parent >= 0 && s.parent < scopes.count { kids[s.parent].append(i) }
+        var out: [Row] = []
+        var todo: [(Int, Int)] = scopes.indices.filter { scopes[$0].parent < 0 }.reversed().map { ($0, 0) }
+        while let (i, depth) = todo.popLast() {
+            let s = scopes[i]
+            out.append(Row(id: out.count, depth: depth, text: s.what + (s.line > 0 ? "   line \(s.line)" : ""),
+                           header: true, kind: ""))
+            for sym in s.symbols {
+                out.append(Row(id: out.count, depth: depth + 1, text: sym.text, header: false, kind: sym.kind))
+            }
+            for k in kids[i].reversed() { todo.append((k, depth + 1)) }
+        }
+        return out
+    }
+
+    var body: some View {
+        let r = rows
+        if r.isEmpty {
+            placeholder("Scopes appear once the program parses: they are what semantic analysis declared, scope by scope.")
+        } else {
+            AdaptiveScroll {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(r) { row in
+                        Text(row.text)
+                            .font(.system(size: 11, weight: row.header ? .semibold : .regular, design: .monospaced))
+                            .foregroundStyle(row.header ? Palette.type
+                                             : row.kind == "function" ? Palette.changeAmber : Palette.textPrimary)
+                            .padding(.leading, CGFloat(row.depth) * 16)
+                    }
+                }
+                .textSelection(.enabled)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
 // MARK: - Tokens
 
 private struct TokensView: View {
@@ -43,6 +237,11 @@ private struct TokensView: View {
 
     var body: some View {
         if let toks = model.result?.tokens, !toks.isEmpty {
+            if let l = model.result?.lexerReport {
+                Text("\(l.rules) token rules, \(l.byteClasses) byte classes · Thompson NFA \(l.nfaStates) states → subset DFA \(l.subsetStates) → Hopcroft \(l.minimizedStates) · direct method \(l.directStates) states (\(l.directMinimizedStates) minimized)")
+                    .font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
+                    .padding(.horizontal, 12).padding(.top, 4)
+            }
             AdaptiveScroll {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(toks.enumerated()), id: \.offset) { i, t in
@@ -98,6 +297,7 @@ private struct CFGView: View {
     @Bindable var model: AppModel
     @State private var functionName = ""
     @State private var optimized = true
+    @State private var selected: Int?
 
     var body: some View {
         if let set = model.result?.cfg {
@@ -122,7 +322,16 @@ private struct CFGView: View {
                 .font(.system(size: 11))
                 .padding(.horizontal, 10)
                 if let fn {
-                    AdaptiveScroll(axes: [.horizontal, .vertical]) { CFGGraph(function: fn).padding(16) }
+                    // A selection from another function or IR version is ignored, not kept.
+                    let sel = fn.blocks.contains { $0.id == selected } ? selected : nil
+                    Text(sel.map { CFGGraph.describe($0, in: fn) }
+                         ?? "Click a block to mark its predecessors (dashed) and successors (solid).")
+                        .font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10).padding(.top, 4)
+                    AdaptiveScroll(axes: [.horizontal, .vertical]) {
+                        CFGGraph(function: fn, selected: Binding(get: { sel }, set: { selected = $0 })).padding(16)
+                    }
                 }
             }
         } else {
@@ -151,6 +360,19 @@ private struct CFGView: View {
 /// points up (drawn round the right-hand side).
 private struct CFGGraph: View {
     let function: FunctionCFG
+    /// Roadmap 11.1: the block the user clicked; nil for none.
+    @Binding var selected: Int?
+
+    static func preds(of id: Int, in fn: FunctionCFG) -> [Int] {
+        fn.blocks.filter { $0.succs.contains(id) }.map(\.id)
+    }
+
+    static func describe(_ id: Int, in fn: FunctionCFG) -> String {
+        let p = preds(of: id, in: fn), s = fn.blocks.first { $0.id == id }?.succs ?? []
+        func list(_ xs: [Int]) -> String { xs.isEmpty ? "none" : xs.map { "B\($0)" }.joined(separator: ", ") }
+        return "B\(id): predecessors \(list(p)) · successors \(list(s))"
+            + (s.isEmpty ? " · an exit block (returns, or falls off the end)" : "")
+    }
 
     private static let width: CGFloat = 250
     private static let lineHeight: CGFloat = 15
@@ -205,7 +427,10 @@ private struct CFGGraph: View {
                     for (k, s) in b.succs.enumerated() {
                         guard let to = l.frames[s] else { continue }
                         // succs of a branch: [target if false, fall-through if true]
-                        let color: Color = isBranch ? (k == 0 ? Palette.deleteRed : Palette.insertGreen) : Palette.textDim
+                        let base: Color = isBranch ? (k == 0 ? Palette.deleteRed : Palette.insertGreen) : Palette.textDim
+                        // With a block selected, edges that don't touch it fade.
+                        let touches = selected == nil || selected == b.id || selected == s
+                        let color = touches ? base : base.opacity(0.25)
                         var path = Path()
                         let back = (l.rank[s] ?? 0) <= (l.rank[b.id] ?? 0)
                         let end: CGPoint
@@ -215,8 +440,9 @@ private struct CFGGraph: View {
                             path.move(to: start)
                             path.addCurve(to: end, control1: CGPoint(x: start.x + 70, y: start.y),
                                           control2: CGPoint(x: end.x + 70, y: end.y))
-                            ctx.stroke(path, with: .color(Palette.changeAmber), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
-                            arrow(ctx, at: end, pointing: CGVector(dx: -1, dy: 0), color: Palette.changeAmber)
+                            let loop = touches ? Palette.changeAmber : Palette.changeAmber.opacity(0.25)
+                            ctx.stroke(path, with: .color(loop), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                            arrow(ctx, at: end, pointing: CGVector(dx: -1, dy: 0), color: loop)
                         } else {
                             let start = CGPoint(x: from.midX + (isBranch ? (k == 0 ? 30 : -30) : 0), y: from.maxY)
                             end = CGPoint(x: to.midX, y: to.minY)
@@ -233,8 +459,11 @@ private struct CFGGraph: View {
 
             ForEach(function.blocks) { b in
                 if let f = l.frames[b.id] {
+                    let isSel = selected == b.id
+                    let isPred = selected.map { CFGGraph.preds(of: $0, in: function).contains(b.id) } ?? false
+                    let isSucc = selected.flatMap { s in function.blocks.first { $0.id == s }?.succs.contains(b.id) } ?? false
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("B\(b.id)\(b.id == 0 ? "  entry" : "")")
+                        Text("B\(b.id)\(b.id == 0 ? "  entry" : "")\(b.succs.isEmpty ? "  exit" : "")")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(Palette.textDim)
                             .padding(.bottom, 3)
@@ -249,6 +478,12 @@ private struct CFGGraph: View {
                     .frame(width: f.width, height: f.height, alignment: .topLeading)
                     .background(Palette.editorBackground, in: RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.panelBorder))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(
+                        isSel ? Palette.changeAmber : Palette.type,
+                        style: StrokeStyle(lineWidth: isSel ? 2.5 : 2, dash: isPred && !isSucc ? [5, 3] : []))
+                        .opacity(isSel || isPred || isSucc ? 1 : 0))
+                    .contentShape(Rectangle())
+                    .onTapGesture { selected = isSel ? nil : b.id }
                     .offset(x: f.minX, y: f.minY)
                 }
             }
@@ -272,6 +507,7 @@ private struct CFGGraph: View {
 private struct SSAView: View {
     @Bindable var model: AppModel
     @State private var functionName = ""
+    @State private var picked: String?
 
     var body: some View {
         if let fns = model.result?.ssa, !fns.isEmpty {
@@ -282,9 +518,11 @@ private struct SSAView: View {
                         ForEach(fns) { Text($0.name).tag($0.name) }
                     }
                     .frame(width: 220)
-                    Text("Each value has one definition; a phi picks the definition that matches the edge taken.")
+                    Text("Each value has one definition; a phi picks the definition that matches the edge taken. Click a line to see its value's uses.")
                         .font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
                     Spacer()
+                    DefUseLegend(picked: $picked, lines: fn.lines)
+                    CopyButton(lines: fn.lines)
                 }
                 .font(.system(size: 11))
                 .padding(.horizontal, 10)
@@ -295,9 +533,9 @@ private struct SSAView: View {
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(line.contains("= phi(") ? Palette.changeAmber
                                                  : line.hasSuffix(":") ? Palette.type : Palette.textPrimary)
+                                .defUseMark(line, picked: $picked)
                         }
                     }
-                    .textSelection(.enabled)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -308,33 +546,247 @@ private struct SSAView: View {
     }
 }
 
+// MARK: - IR (Explorer's IR view)
+
+/// The optimized IR in the form chosen in Explorer (quadruples, triples,
+/// indirect triples, a DAG per block, or SSA), with what the data-flow solver
+/// and the dominator computation cost under the chosen methods.
+private struct IRView: View {
+    @Bindable var model: AppModel
+    @State private var functionName = ""
+    @State private var picked: String?
+
+    private static let titles = ["quads": "Quadruples", "triples": "Triples", "indirect": "Indirect triples",
+                                 "dag": "DAG per basic block", "ssa": "Static single assignment"]
+
+    var body: some View {
+        if let view = model.result?.irView, !view.functions.isEmpty {
+            let fn = view.functions.first { $0.name == functionName } ?? view.functions.first { $0.name == "main" } ?? view.functions[0]
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Picker("Function", selection: Binding(get: { fn.name }, set: { functionName = $0 })) {
+                        ForEach(view.functions) { Text($0.name).tag($0.name) }
+                    }
+                    .frame(width: 220)
+                    Text(IRView.titles[view.kind] ?? view.kind).font(.system(size: 11, weight: .semibold))
+                    if let s = model.result?.solverStats {
+                        Text("Data-flow: \(s.solves) problems, \(s.visits) block visits, \(s.sweeps) sweeps · dominators: \(s.domRounds) rounds"
+                             + "  (\(model.result?.choices?["dataflow"] ?? "roundrobin"), \(model.result?.choices?["dominators"] ?? "iterative"))")
+                            .font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer()
+                }
+                .font(.system(size: 11))
+                .padding(.horizontal, 10)
+                AdaptiveScroll {
+                    // Def-use marking needs named values: quadruples and SSA (triples name by number).
+                    let named = view.kind == "quads" || view.kind == "ssa"
+                    VStack(alignment: .leading, spacing: 1) {
+                        if named { DefUseLegend(picked: $picked, lines: fn.lines).padding(.bottom, 4) }
+                        ForEach(Array(fn.lines.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(line.contains("shared") || line.contains("= phi(") ? Palette.changeAmber
+                                                 : line.hasSuffix(":") ? Palette.type : Palette.textPrimary)
+                                .defUseMark(line, picked: named ? $picked : .constant(nil))
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        } else {
+            placeholder("The IR appears once the program compiles. Choose its form in Pipeline → Explorer → IR view.")
+        }
+    }
+}
+
+// MARK: - Def-use highlighting (roadmap 11.2)
+
+/// Which IR lines define and read a value. A line `x = …` defines x (a store
+/// `a[i] = v` defines nothing: it writes memory); a line reads a name when it
+/// appears as a whole token anywhere but that left-hand side.
+enum DefUse {
+    static func defined(_ line: String) -> String? {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard let r = t.range(of: " = ") else { return nil }
+        let lhs = t[..<r.lowerBound]
+        return lhs.isEmpty || lhs.contains("[") || lhs.contains(" ") ? nil : String(lhs)
+    }
+
+    static func reads(_ line: String, _ name: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard let r = t.range(of: " = ") else { return hasToken(t[...], name) }
+        let lhs = t[..<r.lowerBound], rhs = t[r.upperBound...]
+        return hasToken(rhs, name) || (lhs.contains("[") && hasToken(lhs, name))
+    }
+
+    private static func hasToken(_ s: Substring, _ name: String) -> Bool {
+        var from = s.startIndex
+        while let r = s.range(of: name, range: from..<s.endIndex) {
+            let before: Character? = r.lowerBound == s.startIndex ? nil : s[s.index(before: r.lowerBound)]
+            let after: Character? = r.upperBound == s.endIndex ? nil : s[r.upperBound]
+            if !isNameChar(before) && !isNameChar(after) { return true }
+            from = r.upperBound
+        }
+        return false
+    }
+
+    // Names look like x#3, x#3.2, t12: '#' and '.' belong to them.
+    private static func isNameChar(_ c: Character?) -> Bool {
+        guard let c else { return false }
+        return c.isLetter || c.isNumber || c == "_" || c == "#" || c == "."
+    }
+}
+
+private extension View {
+    /// Clicking the line picks the value it defines (again: clears); the
+    /// picked value's definition is tinted amber and every read of it blue.
+    func defUseMark(_ line: String, picked: Binding<String?>) -> some View {
+        let def = DefUse.defined(line)
+        let tint: Color = {
+            guard let name = picked.wrappedValue else { return .clear }
+            if def == name { return Palette.changeAmber.opacity(0.22) }
+            return DefUse.reads(line, name) ? Palette.type.opacity(0.18) : .clear
+        }()
+        return self
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(tint)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard let def else { return }
+                picked.wrappedValue = picked.wrappedValue == def ? nil : def
+            }
+    }
+}
+
+/// Clicking an IR line picks a value, so the listing isn't selectable text;
+/// this copies the whole function's listing instead.
+private struct CopyButton: View {
+    let lines: [String]
+    var body: some View {
+        Button("Copy") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(lines.joined(separator: "\n") + "\n", forType: .string)
+        }
+        .font(.system(size: 10))
+        .help("Copy this function's listing")
+    }
+}
+
+/// "x#3.2: defined on 1 line, read on 4", and a way to clear it.
+private struct DefUseLegend: View {
+    @Binding var picked: String?
+    let lines: [String]
+
+    var body: some View {
+        if let name = picked {
+            let defs = lines.filter { DefUse.defined($0) == name }.count
+            let uses = lines.filter { DefUse.reads($0, name) }.count
+            HStack(spacing: 6) {
+                Text(name).font(.system(size: 11, weight: .semibold, design: .monospaced))
+                Text("defined on \(defs) line\(defs == 1 ? "" : "s") (amber), read on \(uses) (blue)")
+                    .font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
+                Button("Clear") { picked = nil }.buttonStyle(.link).font(.system(size: 10))
+            }
+        }
+    }
+}
+
+// MARK: - Parser (Explorer's table-driven parsers)
+
+/// A textbook parser's tables over the real grammar: how big, what conflicts
+/// it has (and so whether it can parse MiniC at all), what precedence
+/// settled, and the parse itself, move by move.
+private struct ParserView: View {
+    @Bindable var model: AppModel
+
+    private static let titles = ["ll1": "LL(1)", "lr0": "LR(0)", "slr": "SLR(1)", "lalr": "LALR(1)", "clr": "Canonical LR(1)"]
+
+    var body: some View {
+        if let r = model.result?.parserReport {
+            AdaptiveScroll {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: r.conflictCount == 0 ? (r.accepted ? "checkmark.seal.fill" : "xmark.octagon.fill") : "exclamationmark.triangle.fill")
+                            .foregroundStyle(r.conflictCount == 0 && r.accepted ? Palette.insertGreen : Palette.errorRed)
+                        Text(verdict(r)).font(.system(size: 12, weight: .semibold))
+                    }
+                    Text("\(r.method == "ll1" ? "\(r.states) table cells" : "\(r.states) states") · \(r.rules) rules · \(r.terminals) terminals · \(r.nonterminals) nonterminals")
+                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.textSecondary)
+                    section("CONFLICTS (\(r.conflictCount))", r.conflicts, tint: Palette.errorRed)
+                    section("SETTLED BY PRECEDENCE", r.resolved, tint: Palette.changeAmber)
+                    section("WHAT WAS DONE TO THE GRAMMAR", r.notes, tint: Palette.type)
+                    section("THE PARSE (first \(r.steps.count) moves)", r.steps, tint: Palette.insertGreen, mono: true)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            placeholder("Choose a table-driven parser (LL(1), LR(0), SLR(1), LALR(1), canonical LR(1)) in Pipeline → Explorer to see its tables and its parse.")
+        }
+    }
+
+    private func verdict(_ r: ParserReportInfo) -> String {
+        let name = ParserView.titles[r.method] ?? r.method
+        if r.conflictCount > 0 { return "\(name) cannot parse this grammar: \(r.conflictCount) conflict\(r.conflictCount == 1 ? "" : "s")" }
+        return r.accepted ? "\(name) parsed the program" : "\(name) found a syntax error"
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, _ lines: [String], tint: Color, mono: Bool = false) -> some View {
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 9, weight: .semibold)).tracking(0.8).foregroundStyle(tint)
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+                    Text(l).font(.system(size: mono ? 11 : 11, design: mono ? .monospaced : .default))
+                        .foregroundStyle(Palette.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .textSelection(.enabled)
+        }
+    }
+}
+
 // MARK: - Compare
 
 /// Every engine on the same program: the quad interpreter on unoptimized and
-/// optimized IR, the bytecode VM on optimized IR, and the AST interpreter on
-/// no IR at all. They must print the same thing.
+/// optimized IR, the bytecode VM on optimized IR, the AST interpreter on no IR
+/// at all, and the native executable built from the optimized IR (roadmap
+/// 9.2). They must print the same thing.
 private struct CompareView: View {
     @Bindable var model: AppModel
 
     var body: some View {
         if let r = model.result, let run = r.run, let e = r.engines {
-            let rows: [(String, String, Int, Double?)] = [
+            let interpreters: [(String, String, Int, Double?)] = [
                 ("Quad interpreter, unoptimized IR", run.unoptimized.output, run.unoptimized.exitCode, r.timingsMs?["runUnoptimized"]),
                 ("Quad interpreter, optimized IR", run.optimized.output, run.optimized.exitCode, r.timingsMs?["runOptimized"]),
                 ("Bytecode VM, optimized IR", e.vm.output, e.vm.exitCode, e.vm.ms),
                 ("AST interpreter, no IR", e.reference.output, e.reference.exitCode, e.reference.ms),
-            ]
+            ] + (e.stackvm.map { [("Stack VM, optimized IR", $0.output, $0.exitCode, Optional($0.ms))] } ?? [])
+            let native: [(String, String, Int, Double?)] =
+                e.native.map { [("Native ARM64, optimized IR", $0.output, $0.exitCode, $0.ms)] } ?? []
+            let rows = interpreters + native
             AdaptiveScroll {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         Image(systemName: e.allAgree ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                             .foregroundStyle(e.allAgree ? Palette.insertGreen : Palette.errorRed)
-                        Text(e.allAgree ? "All four agree." : "The engines disagree: one of them, or IRGen, has a bug.")
+                        Text(e.allAgree ? "All \(rows.count) agree." : "The engines disagree: one of them, or IRGen, has a bug.")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(e.allAgree ? Palette.insertGreen : Palette.errorRed)
                     }
                     Text("The AST interpreter never sees IR, so it is the check that an IRGen bug cannot pass by agreeing with itself.")
                         .font(.system(size: 11)).foregroundStyle(Palette.textSecondary)
+                    if let n = e.native {
+                        Text(String(format: "The native column's time is the program's own run, measured inside the executable; assembling and linking it took %.0f ms.", n.buildMs))
+                            .font(.system(size: 11)).foregroundStyle(Palette.textSecondary)
+                    } else if let why = e.nativeError {
+                        Text("The native executable did not run: \(why)")
+                            .font(.system(size: 11)).foregroundStyle(Palette.changeAmber)
+                    }
                     HStack(alignment: .top, spacing: 10) {
                         ForEach(rows, id: \.0) { row in
                             VStack(alignment: .leading, spacing: 4) {
@@ -369,6 +821,8 @@ private struct BenchmarkView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            PresetComparison(model: model)
+            Divider()
             HStack(spacing: 10) {
                 Stepper("Runs per engine: \(model.benchRuns)", value: $model.benchRuns, in: 1...51, step: 2)
                     .frame(width: 210)
@@ -388,6 +842,8 @@ private struct BenchmarkView: View {
             }
             if let b = model.bench {
                 let rows = [("Quad interpreter", b.quadMs), ("Bytecode VM", b.vmMs), ("AST interpreter", b.astMs)]
+                    + (b.stackMs.map { [("Stack VM", $0)] } ?? [])
+                    + (b.nativeMs.map { [("Native ARM64", $0)] } ?? [])
                 let maxMs = max(rows.map(\.1).max() ?? 1, 0.001)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(String(format: "Compile and optimize: %.2f ms", b.compileMs))
@@ -401,21 +857,136 @@ private struct BenchmarkView: View {
                                     .frame(width: max(2, geo.size.width * ms / maxMs))
                             }
                             .frame(height: 12)
-                            Text(String(format: "%.3f ms", ms)).font(.system(size: 11, design: .monospaced)).frame(width: 90, alignment: .trailing)
-                            Text(b.vmMs > 0 ? String(format: "%.1f× the VM", ms / b.vmMs) : "")
-                                .font(.system(size: 10)).foregroundStyle(Palette.textDim).frame(width: 80, alignment: .leading)
+                            Text(ms < 0.1 ? String(format: "%.2f µs", ms * 1000) : String(format: "%.3f ms", ms))
+                                .font(.system(size: 11, design: .monospaced)).frame(width: 90, alignment: .trailing)
+                            Text(relativeToVM(ms, b.vmMs))
+                                .font(.system(size: 10)).foregroundStyle(Palette.textDim).frame(width: 130, alignment: .leading)
                         }
                     }
-                    Label(b.agree ? "All three printed the same output in every run." : "The engines printed different output.",
+                    if b.nativeBuildMs != nil {
+                        Text(String(format: "Native ARM64 is timed inside the executable, so starting the process is not counted (nothing is for the other engines either). Building it took %.0f ms, once.", b.nativeBuildMs ?? 0))
+                            .font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if let why = b.nativeError {
+                        Text("Native executable not timed: \(why)")
+                            .font(.system(size: 10)).foregroundStyle(Palette.changeAmber)
+                    }
+                    Label(b.agree ? "All \(rows.count) engines printed the same output." : "The engines printed different output.",
                           systemImage: b.agree ? "checkmark.circle" : "xmark.octagon")
                         .font(.system(size: 11))
                         .foregroundStyle(b.agree ? Palette.insertGreen : Palette.errorRed)
                 }
             } else if !model.benchRunning {
-                placeholder("Times the quad interpreter, the bytecode VM and the AST interpreter on the current program.")
+                placeholder("Times the quad interpreter, the bytecode VM, the AST interpreter and the native executable on the current program.")
             }
             Spacer(minLength: 0)
         }
         .padding(12)
+    }
+
+    /// "3.8× the VM" for a slower engine, "41× faster than the VM" for a faster one.
+    private func relativeToVM(_ ms: Double, _ vmMs: Double) -> String {
+        guard vmMs > 0, ms > 0 else { return "" }
+        let r = ms / vmMs
+        return r >= 1 ? String(format: "%.1f× the VM", r) : String(format: "%.1f× faster than the VM", 1 / r)
+    }
+}
+
+// MARK: - Assembly
+
+/// Roadmap 9.2: what the native back end made of the optimized IR. A
+/// `// line N` marker starts the instructions for source line N; clicking it
+/// marks that line in the editor, as clicking a token does.
+private struct AssemblyView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        if let text = model.result?.arm64 {
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            let owner = AssemblyView.sourceLines(lines)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Text("\(CompilerService.instructionCount(text)) ARM64 instructions")
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.textPrimary)
+                    Text("From the optimized IR. Click a line marker to find its source line, or put the cursor on a source line to mark its instructions here.")
+                        .font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
+                    Spacer()
+                    if let line = model.cursorLine, !owner.contains(line) {
+                        Text("No instructions come from line \(line): the optimizer removed or merged its code, or it has none.")
+                            .font(.system(size: 10)).foregroundStyle(Palette.changeAmber)
+                    }
+                }
+                .padding(.horizontal, 10)
+                // Vertical only: assembly lines are short, and a scroll view that
+                // also scrolls sideways centres content narrower than itself.
+                ScrollViewReader { proxy in
+                    AdaptiveScroll {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                                AssemblyLine(line: line, model: model)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(owner[i] != 0 && owner[i] == model.cursorLine
+                                                ? Palette.changeAmber.opacity(0.14) : Color.clear)
+                                    .id(i)
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .onChange(of: model.cursorLine) { _, line in
+                        if let line, let first = owner.firstIndex(of: line) { proxy.scrollTo(first, anchor: .center) }
+                    }
+                }
+            }
+        } else if let why = model.result?.arm64Error {
+            placeholder("The native back end could not lower this program: \(why)")
+        } else {
+            placeholder("The ARM64 assembly appears once the program compiles.")
+        }
+    }
+}
+
+extension AssemblyView {
+    /// For each assembly line, the source line of the last `// line N` marker
+    /// before it; 0 from the start of each function (its `// _mc_…` or
+    /// `// _minic_…` comment) until its first marker.
+    static func sourceLines(_ lines: [String]) -> [Int] {
+        var owner = [Int](repeating: 0, count: lines.count)
+        var current = 0
+        for (i, l) in lines.enumerated() {
+            if l.hasPrefix("// line "), let n = Int(l.dropFirst(8)) { current = n }
+            else if l.hasPrefix("// _m") { current = 0 }
+            owner[i] = current
+        }
+        return owner
+    }
+}
+
+private struct AssemblyLine: View {
+    let line: String
+    @Bindable var model: AppModel
+
+    var body: some View {
+        if line.hasPrefix("// line "), let n = Int(line.dropFirst(8)) {
+            Button { model.highlightedLine = n } label: {
+                Text("line \(n)")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Palette.changeAmber)
+                    .underline()
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 5)
+        } else {
+            Text(line.isEmpty ? " " : line)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(color)
+        }
+    }
+
+    private var color: Color {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("//") || t.hasPrefix(".") { return Palette.textDim }
+        if t.hasSuffix(":") { return Palette.type }
+        return Palette.textPrimary
     }
 }

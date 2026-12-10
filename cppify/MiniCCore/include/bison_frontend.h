@@ -16,11 +16,14 @@ public:
     // Never returns null; syntax errors are in errors().
     std::unique_ptr<Program> parseProgram();
     const std::vector<Diagnostic>& errors() const { return sink_.all(); }
+    // Token positions the token feed read as TYPEDEF_NAME (1) or LEXERROR (2).
+    const std::vector<std::pair<size_t, int>>& retagged() const { return retagged_; }
 
 private:
     std::vector<Token> toks_;
     std::string file_;
     DiagnosticSink sink_;
+    std::vector<std::pair<size_t, int>> retagged_;
 };
 
 }  // namespace minic

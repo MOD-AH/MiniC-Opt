@@ -12,10 +12,21 @@ struct Technique: Codable, Hashable, Identifiable {
     let conflictsWith: [String]
     let description: String
     let test: String
+    /// The switch that selects it, for one of several choices for a stage:
+    /// "--parser=slr", or an engine name. Absent from older compilers.
+    let flag: String?
 
     var available: Bool { status == "Available" }
+    /// The value an Explorer setting stores: what follows '=' (or the whole
+    /// flag for an engine).
+    var choiceValue: String? {
+        guard let f = flag, !f.isEmpty else { return nil }
+        return f.split(separator: "=", maxSplits: 1).last.map(String.init)
+    }
 
-    static let stageNames = ["", "Lexer", "Parser", "Semantic", "IR", "Analysis", "Optimizer", "Execution"]
+    static let stageNames = ["", "Lexer", "Parser", "Semantic", "IR", "Analysis", "Optimizer", "Execution", "Code generation"]
+    static let empty = Technique(id: "", name: "", stage: 0, kind: "", status: "", requires: [], conflictsWith: [],
+                                 description: "", test: "", flag: nil)
 }
 
 /// One group of the optimization pipeline: passes swept in order, to a fixed
@@ -32,11 +43,40 @@ struct PassGroup: Codable, Hashable, Identifiable {
 
 /// Everything the Pipeline tab chooses (roadmap 5.1): one implementation per
 /// stage, and the ordered passes.
-struct PipelineSettings: Hashable {
+struct PipelineSettings: Hashable, Codable {
     var lexer = "re2c"            // the compiler's default (roadmap 4.3)
     var parser = "handwritten"
     var engine = "quad"           // whose output Output shows first; all engines run
-    var preset = "classic"        // correctness, balanced, classic, optimized, custom
+    var preset = "classic"        // correctness, balanced, classic, optimized, custom, explorer
+    // The Explorer preset (26 Nov): a choice for every stage. lexer, parser
+    // and engine above are shared with the plain choosers; these are Explorer's own.
+    var explorerOptimizer = "classic"
+    var recovery = ""             // "" = the parser's own
+    var irView = "quads"
+    var dataflow = "roundrobin"
+    var dominators = "iterative"
+    var isel = "standard"
+    var regalloc = "linear"
+    /// --native-checks (roadmap 10.1, 12.4): native code checks array bounds as the interpreter does.
+    var nativeChecks = false
+    var isExplorer: Bool { preset == "explorer" }
+
+    /// The Explorer rows: stage number, title, registry kind, and the setting it drives.
+    /// (Computed, not stored: key paths are not Sendable under Swift 6.)
+    static var explorerRows: [(stage: Int, title: String, kind: String, key: WritableKeyPath<PipelineSettings, String>)] { [
+        (1, "Lexer", "lexer", \.lexer), (2, "Parser", "parser", \.parser), (2, "Error recovery", "recovery", \.recovery),
+        (4, "IR view", "ir-view", \.irView), (5, "Data-flow solver", "solver", \.dataflow),
+        (5, "Dominators", "dominators", \.dominators), (7, "Execution engine", "engine", \.engine),
+        (8, "Code generation", "codegen", \.isel), (8, "Register allocation", "regalloc", \.regalloc),
+    ] }
+
+    /// The command-line switches for Explorer's choices.
+    var explorerArgs: [String] {
+        var a = ["--ir-view=\(irView)", "--dataflow=\(dataflow)", "--dominators=\(dominators)",
+                 "--isel=\(isel)", "--regalloc=\(regalloc)"]
+        if !recovery.isEmpty { a.append("--recovery=\(recovery)") }
+        return a
+    }
     var groups: [PassGroup] = PipelineSettings.groups(for: "classic")
 
     static let presets = ["correctness", "balanced", "classic", "optimized"]
@@ -61,6 +101,12 @@ struct PipelineSettings: Hashable {
 
     mutating func apply(preset name: String) {
         preset = name
+        groups = PipelineSettings.groups(for: name == "explorer" ? explorerOptimizer : name)
+    }
+
+    /// Explorer's optimizer row: which preset's passes run.
+    mutating func apply(explorerOptimizer name: String) {
+        explorerOptimizer = name
         groups = PipelineSettings.groups(for: name)
     }
 

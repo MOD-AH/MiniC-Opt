@@ -1,0 +1,1 @@
+tests/recovery/prod_implicit_int.c:3:1: error: function 'twice' has no return type; assumed int

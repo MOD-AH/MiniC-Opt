@@ -1,0 +1,1 @@
+tests/recovery/prod_struct_semicolon.c:4:1: error: missing ';' after the type definition that ends on line 3

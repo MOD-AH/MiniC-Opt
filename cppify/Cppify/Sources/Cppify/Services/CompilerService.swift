@@ -13,7 +13,9 @@ final class CompilerService {
     enum ServiceError: LocalizedError {
         case compilerMissing
         case timedOut
+        case cancelled
         case badOutput(String)
+        case doesNotCompile(String)
 
         var errorDescription: String? {
             switch self {
@@ -23,8 +25,12 @@ final class CompilerService {
                 return "The program ran longer than \(Int(CompilerService.runTimeLimit)) seconds and was stopped. "
                      + "Usually a loop that never ends -- often one waiting for input the Input box does not contain "
                      + "(scanf and getchar return EOF forever once the input runs out)."
+            case .cancelled:
+                return "Stopped."
             case .badOutput(let detail):
                 return "The compiler produced output the app could not read: \(detail)"
+            case .doesNotCompile(let diagnostic):
+                return "The program does not compile, so there is nothing to compare: \(diagnostic)"
             }
         }
     }
@@ -44,6 +50,15 @@ final class CompilerService {
         return FileManager.default.isExecutableFile(atPath: dev.path) ? dev : nil
     }
 
+    /// The runtime native executables link with (roadmap 9.2). build-app.sh
+    /// stages it next to minic-trace, and MiniCCore/build has both for
+    /// `swift run`. Passed as MINIC_RT so the compiler never has to guess.
+    private var runtimeLibraryURL: URL? {
+        guard let lib = compilerURL?.deletingLastPathComponent().appendingPathComponent("libminicrt.a"),
+              FileManager.default.fileExists(atPath: lib.path) else { return nil }
+        return lib
+    }
+
     // MARK: - Compiling
 
     /// Writes `source` to a scratch file and runs the full trace over it with
@@ -58,7 +73,8 @@ final class CompilerService {
             try? FileManager.default.removeItem(at: scratch)
             try? FileManager.default.removeItem(at: config)
         }
-        var args = ["--trace-json"] + frontEndArgs(pipeline)
+        // --trace-native: the native executable runs too, for Views -> Compare.
+        var args = ["--trace-json", "--trace-native"] + frontEndArgs(pipeline)
         args += try pipelineArgs(pipeline, optimize: optimize, config: config)
         args.append(scratch.path)
 
@@ -87,12 +103,61 @@ final class CompilerService {
         var args = ["--bench-engines=\(runs)"] + frontEndArgs(pipeline)
         args += try pipelineArgs(pipeline, optimize: true, config: config)
         args.append(scratch.path)
-        // Three engines, `runs` times each: allow for that.
-        let out = try await run(compiler, args: args, timeout: Self.runTimeLimit * Double(3 * runs + 1), stdin: stdin)
+        // Four engines, `runs` times each, plus building the native one.
+        let out = try await run(compiler, args: args, timeout: Self.runTimeLimit * Double(4 * runs + 2), stdin: stdin)
         guard let data = out.stdout.data(using: .utf8), !data.isEmpty else {
             throw ServiceError.badOutput(out.stderr.isEmpty ? "empty response" : out.stderr.trimmed)
         }
         return try JSONDecoder().decode(BenchResult.self, from: data)
+    }
+
+    /// Roadmap 11.3: what each preset buys on one program, from `--metrics`:
+    /// IR instructions before and after its passes, and instructions the
+    /// interpreter executed (nil when the program did not run to the end).
+    struct PresetMetrics: Identifiable, Hashable {
+        var id: String { preset }
+        let preset: String
+        let staticBefore: Int, staticAfter: Int
+        let dynamicBefore: Int?, dynamicAfter: Int?
+        /// Why there are no dynamic counts, e.g. "division by zero".
+        let runtimeError: String?
+    }
+
+    func comparePresets(source: String, stdin: String) async throws -> [PresetMetrics] {
+        guard let compiler = compilerURL else { throw ServiceError.compilerMissing }
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("cppify-\(UUID().uuidString).c")
+        try source.write(to: scratch, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        // The default front end: the counts depend only on the optimizer.
+        var rows: [PresetMetrics] = []
+        for preset in ["correctness", "balanced", "classic", "optimized"] {
+            let out = try await run(compiler, args: ["--metrics", "--preset=\(preset)", scratch.path],
+                                    timeout: Self.runTimeLimit, stdin: stdin)
+            guard let st = Self.counts(in: out.stdout, label: "static instructions:") else {
+                // No static count means the front end stopped. Its first error
+                // (a warning may come before it) names the scratch file, which
+                // means nothing to the user: show the line and column only.
+                let lines = out.stderr.split(separator: "\n")
+                guard let first = lines.first(where: { $0.contains("error") }) ?? lines.first else {
+                    throw ServiceError.badOutput("no metrics for \(preset)")
+                }
+                throw ServiceError.doesNotCompile(first.replacingOccurrences(of: scratch.path + ":", with: "line "))
+            }
+            let dy = Self.counts(in: out.stdout, label: "dynamic instructions:")
+            let marker = "runtime error while measuring dynamic instructions: "
+            let reason = out.stderr.components(separatedBy: "\n").first { $0.contains(marker) }?
+                .components(separatedBy: marker).last
+            rows.append(PresetMetrics(preset: preset, staticBefore: st.0, staticAfter: st.1,
+                                      dynamicBefore: dy?.0, dynamicAfter: dy?.1, runtimeError: reason))
+        }
+        return rows
+    }
+
+    /// "label  23 -> 18  (...)" as (23, 18).
+    nonisolated static func counts(in text: String, label: String) -> (Int, Int)? {
+        guard let line = text.split(separator: "\n").first(where: { $0.hasPrefix(label) }) else { return nil }
+        let nums = line.dropFirst(label.count).split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        return nums.count >= 2 ? (nums[0], nums[1]) : nil
     }
 
     /// The compiler's technique registry (`--list-techniques`, roadmap 1.3).
@@ -104,11 +169,16 @@ final class CompilerService {
     }
 
     private func frontEndArgs(_ p: PipelineSettings) -> [String] {
-        ["--lexer=\(p.lexer)", "--parser=\(p.parser)"]
+        ["--lexer=\(p.lexer)", "--parser=\(p.parser)"] + (p.isExplorer ? p.explorerArgs : [])
+            + (p.nativeChecks ? ["--native-checks"] : [])
     }
 
     /// A preset by name; anything else as a --config file written to `config`.
     private func pipelineArgs(_ p: PipelineSettings, optimize: Bool, config: URL) throws -> [String] {
+        if p.isExplorer {
+            if !optimize || p.explorerOptimizer == "correctness" { return ["--no-opt"] }
+            return ["--preset=\(p.explorerOptimizer)"]
+        }
         if !optimize || p.preset == "correctness" { return ["--no-opt"] }
         if PipelineSettings.presets.contains(p.preset) { return ["--preset=\(p.preset)"] }
         try p.configJSON().write(to: config, atomically: true, encoding: .utf8)
@@ -124,7 +194,7 @@ final class CompilerService {
     /// the MiniC-Opt columns only and says why.
     func compareWithClang(source: String) async -> ClangComparison? {
         let clang = URL(fileURLWithPath: "/usr/bin/clang")
-        guard FileManager.default.isExecutableFile(atPath: clang.path) else { return nil }
+        guard await toolchainProblem() == nil else { return nil }
 
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("cppify-clang-\(UUID().uuidString)")
@@ -142,13 +212,7 @@ final class CompilerService {
                   r.exitCode == 0,
                   let text = try? String(contentsOf: asm, encoding: .utf8)
             else { return nil }
-            // Count instruction lines: indented mnemonics, skipping directives
-            // (which start with '.') and labels (which end with ':').
-            return text.split(separator: "\n").filter { line in
-                guard line.hasPrefix("\t") || line.hasPrefix("    ") else { return false }
-                let t = line.trimmingCharacters(in: .whitespaces)
-                return !t.isEmpty && !t.hasPrefix(".") && !t.hasSuffix(":") && !t.hasPrefix("#")
-            }.count
+            return Self.instructionCount(text)
         }
 
         // Build and run the -O2 binary so the panel can show what a real
@@ -171,7 +235,47 @@ final class CompilerService {
         return ClangComparison(o0Instructions: i0, o2Instructions: i2, exitCode: await exitCode)
     }
 
+    /// Why clang cannot run here, or nil if it can. /usr/bin/clang always
+    /// exists: without the Xcode command-line tools it is a stub that opens an
+    /// install dialog, so its presence proves nothing. `xcode-select -p` never
+    /// prompts; it fails when no developer directory is set, and the directory
+    /// it names must exist (a stale DEVELOPER_DIR passes the first check only).
+    /// The compiler makes the same check before native builds (main.cpp).
+    func toolchainProblem() async -> String? {
+        let missing = "The Xcode command-line tools are not installed, so clang cannot run. "
+            + "Install them with: xcode-select --install"
+        guard let r = try? await run(URL(fileURLWithPath: "/usr/bin/xcode-select"), args: ["-p"], timeout: 5),
+              r.exitCode == 0 else { return missing }
+        let dir = r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        var isDir: ObjCBool = false
+        guard !dir.isEmpty, FileManager.default.fileExists(atPath: dir, isDirectory: &isDir), isDir.boolValue
+        else { return missing }
+        return nil
+    }
+
+    /// Instruction lines in an assembly listing: indented mnemonics, skipping
+    /// directives ('.'), labels (':') and comment lines (clang's ';' and '#',
+    /// our '//'). One rule for clang's output and for ours, so the counts
+    /// compare. (clang's indented "; -- End function" used to be counted.)
+    nonisolated static func instructionCount(_ text: String) -> Int {
+        text.split(separator: "\n").filter { line in
+            guard let first = line.first, first == " " || first == "\t" else { return false }
+            let t = line.trimmingCharacters(in: .whitespaces)
+            return !t.isEmpty && !t.hasPrefix(".") && !t.hasSuffix(":") && !t.hasPrefix("#")
+                && !t.hasPrefix(";") && !t.hasPrefix("//")
+        }.count
+    }
+
     // MARK: - Process plumbing
+
+    /// Every process this service started and that is still running, so Stop
+    /// can end them (roadmap 12.5).
+    private let running = ProcessRegistry()
+
+    /// Ends every running compile, program and clang comparison: SIGTERM,
+    /// then SIGKILL a second later for a loop that ignores it, as the
+    /// timeout does. Each one's caller sees ServiceError.cancelled.
+    func cancelRuns() { running.cancelAll() }
 
     private struct ProcessOutput { let stdout: String; let stderr: String; let exitCode: Int32 }
 
@@ -180,10 +284,16 @@ final class CompilerService {
     /// on termination would otherwise deadlock.
     private func run(_ url: URL, args: [String], timeout: TimeInterval,
                      stdin: String = "") async throws -> ProcessOutput {
-        try await withCheckedThrowingContinuation { continuation in
+        let runtime = runtimeLibraryURL
+        return try await withCheckedThrowingContinuation { continuation in
             let process = Process()
             process.executableURL = url
             process.arguments = args
+            if let runtime {
+                var env = ProcessInfo.processInfo.environment
+                env["MINIC_RT"] = runtime.path
+                process.environment = env
+            }
 
             let outPipe = Pipe(), errPipe = Pipe(), inPipe = Pipe()
             process.standardOutput = outPipe
@@ -199,23 +309,33 @@ final class CompilerService {
             errPipe.fileHandleForReading.readabilityHandler = { box.appendErr($0.availableData) }
 
             let resumed = ResumeGuard()
+            let registry = running
             process.terminationHandler = { proc in
+                let wasCancelled = registry.remove(proc)
                 outPipe.fileHandleForReading.readabilityHandler = nil
                 errPipe.fileHandleForReading.readabilityHandler = nil
                 box.appendOut(outPipe.fileHandleForReading.availableData)
                 box.appendErr(errPipe.fileHandleForReading.availableData)
                 guard resumed.claim() else { return }
+                if wasCancelled {
+                    continuation.resume(throwing: ServiceError.cancelled)
+                    return
+                }
                 continuation.resume(returning: ProcessOutput(stdout: box.outString,
                                                              stderr: box.errString,
                                                              exitCode: proc.terminationStatus))
             }
 
+            // Registered before it starts: a process that exits at once must
+            // still find itself in the registry when its handler runs.
+            registry.add(process)
             do {
                 try process.run()
                 let data = Data(stdin.utf8)
                 if !data.isEmpty { inPipe.fileHandleForWriting.write(data) }
                 try? inPipe.fileHandleForWriting.close()
             } catch {
+                _ = registry.remove(process)
                 guard resumed.claim() else { return }
                 continuation.resume(throwing: error)
                 return
@@ -247,6 +367,36 @@ private final class OutputBox: @unchecked Sendable {
 
 /// A continuation must be resumed exactly once. Both the termination handler
 /// and the timeout can fire; whichever gets here first wins.
+/// The running processes, and which of them Stop ended.
+private final class ProcessRegistry: @unchecked Sendable {
+    private let lock = NSLock()
+    private var live: [ObjectIdentifier: Process] = [:]
+    private var cancelled = Set<ObjectIdentifier>()
+
+    func add(_ p: Process) { lock.lock(); live[ObjectIdentifier(p)] = p; lock.unlock() }
+
+    /// Forgets a finished process; true if Stop ended it.
+    func remove(_ p: Process) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        live[ObjectIdentifier(p)] = nil
+        return cancelled.remove(ObjectIdentifier(p)) != nil
+    }
+
+    func cancelAll() {
+        lock.lock()
+        let victims = Array(live.values)
+        for p in victims { cancelled.insert(ObjectIdentifier(p)) }
+        lock.unlock()
+        for p in victims where p.isRunning {
+            p.terminate()
+            let pid = p.processIdentifier
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                if p.isRunning { kill(pid, SIGKILL) }
+            }
+        }
+    }
+}
+
 private final class ResumeGuard: @unchecked Sendable {
     private let lock = NSLock()
     private var done = false

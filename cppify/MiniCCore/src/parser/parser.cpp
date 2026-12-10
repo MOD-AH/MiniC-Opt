@@ -54,8 +54,8 @@ static char decodeCharLiteral(const std::string& lex) {
 
 // ---- construction & token-stream helpers --------------------------------
 
-Parser::Parser(std::vector<Token> tokens, std::string filename)
-    : toks_(std::move(tokens)), file_(std::move(filename)) {}
+Parser::Parser(std::vector<Token> tokens, std::string filename, Recovery recovery)
+    : toks_(std::move(tokens)), file_(std::move(filename)), recovery_(recovery) {}
 
 const Token& Parser::peek(size_t off) const {
     size_t idx = pos_ + off;
@@ -80,13 +80,188 @@ bool Parser::match(Tok t) {
 
 const Token& Parser::expect(Tok t, const std::string& what) {
     if (check(t)) return advance();
-    errorHere("expected " + what + " but found '" + peek().lexeme + "'");
+    std::string msg = "expected " + what + " but found '" + peek().lexeme + "'";
+    if (recovery_ == Recovery::PHRASE) {
+        if (const Token* r = phraseRepair(t, what, msg)) return *r;
+    } else if (recovery_ == Recovery::PRODUCTIONS && t == Tok::SEMI) {
+        if (const Token* r = missingSemicolon()) return *r;
+    }
+    errorHere(msg);
 }
 
 void Parser::errorHere(const std::string& msg) {
-    const Token& t = peek();
-    sink_.add(t.line, t.col, msg);
+    report(peek(), msg);
     throw ParseError{};
+}
+
+void Parser::report(const Token& at, const std::string& msg) {
+    if (recovery_ == Recovery::PHRASE) {
+        if (pos_ < quietUntil_) return;
+        quietUntil_ = pos_ + 3;
+    }
+    sink_.add(at.line, at.col, msg);
+}
+
+// ---- phrase-level recovery -----------------------------------------------
+//
+// Aho et al. 4.1.4: on an error, replace a prefix of the remaining input with
+// something that lets the parse go on. Here that is one token, tried in this
+// order where `t` was expected and the current token is something else:
+//   delete   the current token, when `t` comes right after it
+//   insert   `t`, when it is a closer the current token can follow
+//   replace  the current token with `t`, when the next token can follow `t`
+// A missing operand is a fourth repair, in parsePrimary. Braces and the end
+// of file are never deleted or replaced: losing one would unbalance every
+// block after it. Whatever no repair fits is left to panic mode.
+
+static bool isBinaryOpTok(Tok t) {
+    switch (t) {
+        case Tok::OP_PLUS: case Tok::OP_MINUS: case Tok::OP_STAR: case Tok::OP_SLASH: case Tok::OP_PERCENT:
+        case Tok::OP_EQ: case Tok::OP_NE: case Tok::OP_LT: case Tok::OP_LE: case Tok::OP_GT: case Tok::OP_GE:
+        case Tok::OP_AND: case Tok::OP_OR: case Tok::OP_BITAND: case Tok::OP_BITOR: case Tok::OP_BITXOR:
+        case Tok::OP_SHL: case Tok::OP_SHR:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool Parser::startsStatement(Tok t) {
+    switch (t) {
+        case Tok::KW_IF: case Tok::KW_WHILE: case Tok::KW_FOR: case Tok::KW_DO: case Tok::KW_RETURN:
+        case Tok::KW_BREAK: case Tok::KW_CONTINUE: case Tok::KW_SWITCH: case Tok::KW_GOTO: case Tok::KW_CASE:
+        case Tok::KW_DEFAULT: case Tok::KW_ELSE: case Tok::KW_TYPEDEF:
+        case Tok::KW_INT: case Tok::KW_CHAR: case Tok::KW_FLOAT: case Tok::KW_VOID: case Tok::KW_LONG:
+        case Tok::KW_SHORT: case Tok::KW_UNSIGNED: case Tok::KW_SIGNED: case Tok::KW_DOUBLE: case Tok::KW_CONST:
+        case Tok::KW_STATIC: case Tok::KW_EXTERN: case Tok::KW_STRUCT: case Tok::KW_ENUM: case Tok::KW_SIZEOF:
+        case Tok::LBRACE: case Tok::RBRACE: case Tok::SEMI:
+        case Tok::IDENT: case Tok::INT_LIT: case Tok::FLOAT_LIT: case Tok::CHAR_LIT: case Tok::STRING_LIT:
+        case Tok::LPAREN: case Tok::OP_NOT: case Tok::OP_MINUS: case Tok::OP_PLUS: case Tok::OP_BITNOT:
+        case Tok::OP_STAR: case Tok::OP_BITAND: case Tok::OP_INC: case Tok::OP_DEC:
+        case Tok::END_OF_FILE:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Whether `next` can come right after `closer` in some program.
+bool Parser::canFollow(Tok closer, Tok next) {
+    switch (closer) {
+        case Tok::SEMI:
+        case Tok::OP_COLON:   // a case label or a ?: else branch
+            return startsStatement(next);
+        case Tok::RPAREN:
+            return next == Tok::RPAREN || next == Tok::RBRACKET || next == Tok::COMMA || next == Tok::OP_COLON ||
+                   next == Tok::OP_QUESTION || isBinaryOpTok(next) || isAssignOpTok(next) || startsStatement(next);
+        case Tok::RBRACKET:
+            return next == Tok::SEMI || next == Tok::RPAREN || next == Tok::RBRACKET || next == Tok::RBRACE ||
+                   next == Tok::COMMA || next == Tok::LBRACKET || next == Tok::OP_DOT || next == Tok::OP_ARROW ||
+                   next == Tok::OP_INC || next == Tok::OP_DEC || next == Tok::OP_QUESTION || next == Tok::OP_COLON ||
+                   isBinaryOpTok(next) || isAssignOpTok(next);
+        case Tok::RBRACE:
+            return next == Tok::END_OF_FILE;   // a block left open at the end of the file
+        default:
+            return false;
+    }
+}
+
+// Whether `next` can come right after a complete expression.
+bool Parser::canFollowExpr(Tok next) {
+    return next == Tok::SEMI || next == Tok::RPAREN || next == Tok::RBRACKET || next == Tok::RBRACE ||
+           next == Tok::COMMA || next == Tok::OP_COLON || next == Tok::OP_QUESTION || next == Tok::END_OF_FILE ||
+           isBinaryOpTok(next) || isAssignOpTok(next);
+}
+
+bool Parser::mayInsert() {
+    if (insertPos_ != pos_) { insertPos_ = pos_; insertsThere_ = 0; }
+    return ++insertsThere_ <= 3;
+}
+
+const Token* Parser::phraseRepair(Tok t, const std::string& what, const std::string& msg) {
+    const Token& cur = peek();
+    bool structural = cur.type == Tok::LBRACE || cur.type == Tok::RBRACE || cur.type == Tok::END_OF_FILE;
+    if (!structural && peek(1).type == t) {
+        report(cur, msg + "; deleted '" + cur.lexeme + "'");
+        advance();
+        return &advance();
+    }
+    bool closer = t == Tok::SEMI || t == Tok::RPAREN || t == Tok::RBRACKET || t == Tok::RBRACE || t == Tok::OP_COLON;
+    if (!closer) return nullptr;
+    if (canFollow(t, cur.type)) {
+        if (!mayInsert()) return nullptr;
+        report(cur, msg + "; inserted " + what);
+        synth_ = Token{t, what, cur.line, cur.col};
+        return &synth_;
+    }
+    if (!structural && canFollow(t, peek(1).type)) {
+        report(cur, msg + "; replaced '" + cur.lexeme + "' with " + what);
+        synth_ = Token{t, what, cur.line, cur.col};
+        advance();
+        return &synth_;
+    }
+    return nullptr;
+}
+
+// ---- error productions ----------------------------------------------------
+//
+// Aho et al. 4.1.4: the grammar is extended with rules for the mistakes
+// people actually make, so the parser recognises the faulty construct as a
+// whole, says what is wrong in its own words, and builds the tree of the
+// program that was meant. Each rule fires exactly where the plain grammar
+// fails, so its diagnostic stands where panic mode's first one would.
+
+// A missing ';' before the '}' that closes a block, or at a line break
+// followed by something that starts a statement.
+const Token* Parser::missingSemicolon() {
+    const Token& cur = peek();
+    if (cur.type == Tok::RBRACE) {
+        report(cur, "missing ';' before '}'");
+    } else if (pos_ > 0 && cur.type != Tok::END_OF_FILE && cur.line > previous().line && startsStatement(cur.type)) {
+        report(cur, "missing ';' at the end of line " + std::to_string(previous().line));
+    } else {
+        return nullptr;
+    }
+    synth_ = Token{Tok::SEMI, ";", cur.line, cur.col};
+    return &synth_;
+}
+
+static bool startsOperand(Tok t) {
+    return t == Tok::IDENT || t == Tok::INT_LIT || t == Tok::FLOAT_LIT || t == Tok::CHAR_LIT ||
+           t == Tok::STRING_LIT || t == Tok::OP_NOT || t == Tok::OP_BITNOT || t == Tok::KW_SIZEOF;
+}
+
+// `if x > 0 {`: a condition without its parentheses, for if, while,
+// do-while and switch.
+bool Parser::openCondition(const char* kw) {
+    if (recovery_ == Recovery::PRODUCTIONS && !check(Tok::LPAREN) &&
+        (startsOperand(peek().type) || peek().type == Tok::OP_MINUS || peek().type == Tok::OP_STAR)) {
+        report(peek(), std::string("missing parentheses around the ") + kw + " condition; write " + kw +
+                       " (condition)");
+        return false;
+    }
+    expect(Tok::LPAREN, "'('");
+    return true;
+}
+
+void Parser::closeCondition(bool paren) {
+    if (paren) expect(Tok::RPAREN, "')'");
+}
+
+// `struct P { ... }` followed by another declaration: the ';' is missing.
+bool Parser::missingTypeSemicolon() {
+    if (recovery_ != Recovery::PRODUCTIONS || pos_ == 0 || previous().type != Tok::RBRACE) return false;
+    if (!atTypeSpecStart() && !check(Tok::KW_TYPEDEF)) return false;
+    report(peek(), "missing ';' after the type definition that ends on line " + std::to_string(previous().line));
+    return true;
+}
+
+TypeSpec Parser::implicitInt() const {
+    ParseContext::TypeWords w;
+    w.t.base = BaseType::INT;
+    w.sawAny = true;
+    w.sawIntWord = true;
+    return ctx_.finishType(w);
 }
 
 // Panic-mode recovery: consume the offending token, then skip forward to
@@ -328,11 +503,28 @@ std::unique_ptr<Program> Parser::parseProgram() {
 
 void Parser::parseTopLevelDeclaration(std::vector<std::unique_ptr<Decl>>& out) {
     if (check(Tok::KW_TYPEDEF)) { parseTypedef(); return; }
-    if (!atTypeSpecStart())
+    if (!atTypeSpecStart()) {
+        // Error production: C89's implicit int, a definition `main() { ... }`.
+        if (recovery_ == Recovery::PRODUCTIONS && check(Tok::IDENT) && peek(1).type == Tok::LPAREN) {
+            int depth = 0;
+            size_t i = pos_ + 1;
+            for (; i < toks_.size(); ++i) {
+                if (toks_[i].type == Tok::LPAREN) ++depth;
+                else if (toks_[i].type == Tok::RPAREN && --depth == 0) break;
+            }
+            if (i + 1 < toks_.size() && toks_[i + 1].type == Tok::LBRACE) {
+                report(peek(), "function '" + peek().lexeme + "' has no return type; assumed int");
+                const Token& nameTok = advance();
+                out.push_back(parseFuncDeclRest(implicitInt(), nameTok));
+                return;
+            }
+        }
         errorHere("expected a declaration (starting with int, char, float, void, struct or a typedef name)");
+    }
 
     TypeSpec type = parseTypeSpec();
     if (match(Tok::SEMI)) return;           // `struct S { ... };` / `enum E { ... };` defines a type only
+    if (missingTypeSemicolon()) return;
     int stars = parseStars();
     const Token& nameTok = expect(Tok::IDENT, "an identifier");
 
@@ -416,8 +608,16 @@ std::unique_ptr<FuncDecl> Parser::parseFuncDeclRest(TypeSpec returnType, const T
     if (check(Tok::KW_VOID) && peek(1).type == Tok::RPAREN) advance();   // f(void) means no parameters
     if (!check(Tok::RPAREN)) {
         do {
-            TypeSpec ptype = parseTypeSpec();
-            ptype.ptrDepth += parseStars();
+            TypeSpec ptype;
+            if (recovery_ == Recovery::PRODUCTIONS && check(Tok::IDENT) && !ctx_.typedefs.count(peek().lexeme) &&
+                (peek(1).type == Tok::COMMA || peek(1).type == Tok::RPAREN)) {
+                // Error production: an old-style parameter, a name with no type.
+                report(peek(), "parameter '" + peek().lexeme + "' has no type; assumed int");
+                ptype = implicitInt();
+            } else {
+                ptype = parseTypeSpec();
+                ptype.ptrDepth += parseStars();
+            }
             const Token& pname = expect(Tok::IDENT, "a parameter name");
             Param p;
             p.type = ptype;
@@ -479,6 +679,7 @@ bool Parser::parseLocalDeclaration(std::vector<std::unique_ptr<Stmt>>& out) {
     TypeSpec type = parseTypeSpec();
     bool isStatic = sawStatic_;
     if (match(Tok::SEMI)) return false;     // a bare `struct S { ... };` inside a function
+    if (missingTypeSemicolon()) return false;
     int stars = parseStars();
     const Token& nameTok = expect(Tok::IDENT, "an identifier");
     for (auto& d : parseVarDeclDeclarators(type, stars, nameTok)) {
@@ -495,6 +696,29 @@ bool Parser::parseLocalDeclaration(std::vector<std::unique_ptr<Stmt>>& out) {
 std::unique_ptr<Stmt> Parser::parseStatement() {
     // `name:` at the start of a statement is a label. (`x ? a : b;` starts with
     // an identifier too, but its second token is '?', never ':'.)
+    if (recovery_ == Recovery::PRODUCTIONS && check(Tok::IDENT) && peek(1).type == Tok::OP_COLON &&
+        peek(2).type == Tok::OP_ASSIGN && peek(2).line == peek(1).line && peek(2).col == peek(1).col + 1) {
+        // Error production: Pascal's `x := e;`. Plain C reads `x:` as a label
+        // and fails at the '=', so that is where this is reported.
+        const Token& nm = advance();
+        advance();                                   // ':'
+        report(peek(), "':=' is Pascal's assignment; C assigns with '='");
+        advance();                                   // '='
+        auto lhs = std::make_unique<IdentExpr>(nm.lexeme);
+        lhs->line = nm.line; lhs->col = nm.col;
+        std::unique_ptr<Expr> e = std::make_unique<AssignExpr>(AssignOp::ASSIGN, std::move(lhs), parseAssignment());
+        e->line = nm.line; e->col = nm.col;
+        while (check(Tok::COMMA)) {                  // the comma operator, as parseExpression has it
+            const Token& op = advance();
+            auto ce = std::make_unique<CommaExpr>(std::move(e), parseAssignment());
+            ce->line = op.line; ce->col = op.col;
+            e = std::move(ce);
+        }
+        expect(Tok::SEMI, "';'");
+        auto st = std::make_unique<ExprStmt>(std::move(e));
+        st->line = nm.line; st->col = nm.col;
+        return st;
+    }
     if (check(Tok::IDENT) && peek(1).type == Tok::OP_COLON) {
         const Token& nm = advance();
         advance();                                   // ':'
@@ -540,9 +764,9 @@ std::unique_ptr<Stmt> Parser::parseExprStmt() {
 // for its own 'else'.
 std::unique_ptr<Stmt> Parser::parseIfStmt() {
     const Token& kw = expect(Tok::KW_IF, "'if'");
-    expect(Tok::LPAREN, "'('");
+    bool paren = openCondition("if");
     auto cond = parseExpression();
-    expect(Tok::RPAREN, "')'");
+    closeCondition(paren);
     auto thenS = parseStatement();
     std::unique_ptr<Stmt> elseS;
     if (match(Tok::KW_ELSE)) elseS = parseStatement();
@@ -553,9 +777,9 @@ std::unique_ptr<Stmt> Parser::parseIfStmt() {
 
 std::unique_ptr<Stmt> Parser::parseWhileStmt() {
     const Token& kw = expect(Tok::KW_WHILE, "'while'");
-    expect(Tok::LPAREN, "'('");
+    bool paren = openCondition("while");
     auto cond = parseExpression();
-    expect(Tok::RPAREN, "')'");
+    closeCondition(paren);
     auto body = parseStatement();
     auto s = std::make_unique<WhileStmt>(std::move(cond), std::move(body));
     s->line = kw.line; s->col = kw.col;
@@ -566,9 +790,9 @@ std::unique_ptr<Stmt> Parser::parseDoStmt() {
     const Token& kw = expect(Tok::KW_DO, "'do'");
     auto body = parseStatement();
     expect(Tok::KW_WHILE, "'while'");
-    expect(Tok::LPAREN, "'('");
+    bool paren = openCondition("while");
     auto cond = parseExpression();
-    expect(Tok::RPAREN, "')'");
+    closeCondition(paren);
     expect(Tok::SEMI, "';'");
     auto s = std::make_unique<DoStmt>(std::move(body), std::move(cond));
     s->line = kw.line; s->col = kw.col;
@@ -616,6 +840,22 @@ std::unique_ptr<Stmt> Parser::parseForStmt() {
     }
 
     if (!check(Tok::SEMI)) init = parseExpression();
+    // Error production: `for (a, b, c)`, commas where the header needs ';'.
+    // The comma operator has already read all three parts as ((a, b), c).
+    if (recovery_ == Recovery::PRODUCTIONS && check(Tok::RPAREN) && init && init->kind == NodeKind::CommaExpr) {
+        auto* outer = static_cast<CommaExpr*>(init.get());
+        if (outer->lhs->kind == NodeKind::CommaExpr &&
+            static_cast<CommaExpr*>(outer->lhs.get())->lhs->kind != NodeKind::CommaExpr) {
+            report(peek(), "the parts of a for header are separated by ';', not ','");
+            auto* inner = static_cast<CommaExpr*>(outer->lhs.get());
+            std::unique_ptr<Expr> a = std::move(inner->lhs), b = std::move(inner->rhs), c = std::move(outer->rhs);
+            advance();                               // ')'
+            auto body = parseStatement();
+            auto s = std::make_unique<ForStmt>(std::move(a), std::move(b), std::move(c), std::move(body));
+            s->line = kw.line; s->col = kw.col;
+            return s;
+        }
+    }
     expect(Tok::SEMI, "';'");
     if (!check(Tok::SEMI)) cond = parseExpression();
     expect(Tok::SEMI, "';'");
@@ -657,11 +897,11 @@ std::unique_ptr<Stmt> Parser::parseGotoStmt() {
 // switch (e) { case K: ... default: ... }
 std::unique_ptr<Stmt> Parser::parseSwitchStmt() {
     const Token& kw = expect(Tok::KW_SWITCH, "'switch'");
-    expect(Tok::LPAREN, "'('");
+    bool paren = openCondition("switch");
     auto sw = std::make_unique<SwitchStmt>();
     sw->line = kw.line; sw->col = kw.col;
     sw->cond = parseExpression();
-    expect(Tok::RPAREN, "')'");
+    closeCondition(paren);
     expect(Tok::LBRACE, "'{'");
     while (!check(Tok::RBRACE) && !isAtEnd()) {
         try {
@@ -1064,6 +1304,13 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
             return e;
         }
         default:
+            if (recovery_ == Recovery::PHRASE && canFollowExpr(t.type) && mayInsert()) {
+                // Phrase level: the operand is missing, and a 0 stands in for it.
+                report(t, "expected an expression but found '" + t.lexeme + "'; inserted a placeholder operand");
+                auto e = std::make_unique<IntLit>(0);
+                e->line = t.line; e->col = t.col;
+                return e;
+            }
             errorHere("expected an expression but found '" + t.lexeme + "'");
     }
 }
@@ -1071,7 +1318,20 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
 std::vector<std::unique_ptr<Expr>> Parser::parseArgs() {
     std::vector<std::unique_ptr<Expr>> args;
     args.push_back(parseInitExpr());
-    while (match(Tok::COMMA)) args.push_back(parseInitExpr());
+    for (;;) {
+        if (match(Tok::COMMA)) {
+            if (recovery_ == Recovery::PRODUCTIONS && check(Tok::RPAREN)) {
+                report(peek(), "trailing ',' in the argument list");   // error production: f(a, b,)
+                break;
+            }
+            args.push_back(parseInitExpr());
+        } else if (recovery_ == Recovery::PRODUCTIONS && startsOperand(peek().type)) {
+            report(peek(), "missing ',' between arguments");            // error production: f(a b)
+            args.push_back(parseInitExpr());
+        } else {
+            break;
+        }
+    }
     return args;
 }
 

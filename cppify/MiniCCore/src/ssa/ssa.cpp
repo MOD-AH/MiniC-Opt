@@ -215,6 +215,12 @@ public:
             BasicBlock& blk = cfg.block(b.id);
             if (blk.phis.empty()) continue;
             std::vector<Quad> heads;
+            // Phis carry no line. A predecessor's copy runs on its way out, so it
+            // takes the line of that block's last quad (its jump, if any); the
+            // header copy takes the line of this block's first quad after its label.
+            size_t s = bodyStart(blk);
+            int headLine = s < blk.code.size() ? blk.code[s].srcLine
+                         : blk.code.empty()    ? 0 : blk.code.front().srcLine;
             for (const Phi& phi : blk.phis) {
                 Operand p = phi.result;
                 p.name = base(phi.result.name) + ".phi" + std::to_string(++phiVars);
@@ -224,12 +230,15 @@ public:
                     c.op = Op::COPY;
                     c.arg1 = phi.args[j];
                     c.result = p;
-                    insertBeforeTerminator(cfg.block(blk.preds[j]), c);
+                    BasicBlock& pred = cfg.block(blk.preds[j]);
+                    c.srcLine = pred.code.empty() ? headLine : pred.code.back().srcLine;
+                    insertBeforeTerminator(pred, c);
                 }
                 Quad h;
                 h.op = Op::COPY;
                 h.arg1 = p;
                 h.result = phi.result;
+                h.srcLine = headLine;
                 heads.push_back(h);
                 ++count_;
             }

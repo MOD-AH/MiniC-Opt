@@ -8,6 +8,8 @@ namespace minic {
 
 class AstPrinter : public Visitor {
 public:
+    // `int`, `struct P *`, `char[8]`: a type as the AST printer writes it.
+    static std::string typeSpecStr(const TypeSpec& t);
     explicit AstPrinter(std::ostream& out) : out_(out) {}
 
     void print(Program& p) { p.accept(*this); }
@@ -61,7 +63,6 @@ private:
     void acceptChild(Node* n) {
         if (n) nested([&] { n->accept(*this); });
     }
-    static std::string typeSpecStr(const TypeSpec& t);
 };
 
 } // namespace minic

@@ -69,16 +69,31 @@ void runPipeline(CFG& cfg, const Pipeline& p, const std::set<std::string>& globa
 // The single list of what Cppify implements, stage by stage. The app reads it
 // from --list-techniques; registry.json in the repo is that output, checked in.
 struct Technique {
+    // A constructor (not aggregate init) so `flag` can default to "" in the
+    // registry's brace lists without -Wmissing-field-initializers.
+    Technique() = default;
+    Technique(std::string i, std::string n, int st, std::string k, std::string sta, std::vector<std::string> req,
+              std::vector<std::string> conf, std::string desc, std::string t, std::string f = "")
+        : id(std::move(i)), name(std::move(n)), stage(st), kind(std::move(k)), status(std::move(sta)),
+          requires(std::move(req)), conflictsWith(std::move(conf)), description(std::move(desc)),
+          test(std::move(t)), flag(std::move(f)) {}
     std::string id;
     std::string name;
-    int stage = 0;                       // 1 lexer ... 7 execution
-    std::string kind;                    // lexer, parser, semantic, ir, analysis, transform-tac, transform-ssa, engine, check
+    int stage = 0;                       // 1 lexer ... 7 execution, 8 native code generation
+    std::string kind;                    // lexer, parser, semantic, ir, analysis, transform-tac, transform-ssa, engine, check, codegen, regalloc
     std::string status;                  // Available, Planned
     std::vector<std::string> requires;
     std::vector<std::string> conflictsWith;
     std::string description;
     std::string test;                    // the test that pins it (Available only)
+    // The switch that selects it, for techniques that are one of several
+    // choices for a stage (the app's Explorer preset lists these): a
+    // command-line argument such as "--parser=slr", or for an engine the
+    // app-side engine name. Empty for techniques that are not a choice.
+    std::string flag;
 };
+// The technique a choice flag selects, or nullptr if `arg` is not one.
+const Technique* techniqueForFlag(const std::string& arg);
 const std::vector<Technique>& techniqueRegistry();
 std::string registryJson();
 

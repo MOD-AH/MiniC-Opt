@@ -1,0 +1,1 @@
+tests/recovery/prod_while_parens.c:5:11: error: missing parentheses around the while condition; write while (condition)

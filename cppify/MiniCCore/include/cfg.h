@@ -96,4 +96,21 @@ struct DataFlowSpec {
 // lattice. An iteration cap is included as a defensive diagnostic only.
 void solve(CFG& cfg, const DataFlowSpec& spec, int iterationCap = 10000);
 
+// Explorer choices (--dataflow=, --dominators=). Every solver reaches the
+// same fixed point (the framework is monotone, so the maximal fixed point is
+// unique); they differ in how many times they apply a block's transfer
+// function, which AnalysisStats counts. The dominator methods give the same
+// sets: real dominators for reachable blocks, all blocks for unreachable ones.
+void setDataflowSolver(const std::string& name);      // roundrobin, worklist, rpo, bitvector
+void setDominatorMethod(const std::string& name);     // iterative, chk
+const char* dataflowSolverName();
+const char* dominatorMethodName();
+struct AnalysisStats {
+    long long solves = 0;        // data-flow problems solved
+    long long visits = 0;        // transfer functions applied
+    long long sweeps = 0;        // passes over the block list (round-robin, rpo, bitvector)
+    long long domRounds = 0;     // rounds of the dominator fixed point
+};
+AnalysisStats& analysisStats();
+
 } // namespace minic

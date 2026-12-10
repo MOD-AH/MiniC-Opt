@@ -32,8 +32,8 @@ std::string operandText(const Operand& o, SlotAssigner& slots) {
         case OperandKind::LABEL_REF:
             return o.name;
         case OperandKind::INT_CONST:
-        case OperandKind::STRING_CONST: return "\"" + o.sval + "\"";
             return "#" + std::to_string(o.ival);
+        case OperandKind::STRING_CONST: return "\"" + o.sval + "\"";
         case OperandKind::FLOAT_CONST: {
             std::ostringstream ss; ss << "#" << o.fval; return ss.str();
         }

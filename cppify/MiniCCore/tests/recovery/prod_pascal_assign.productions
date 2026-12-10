@@ -1,0 +1,1 @@
+tests/recovery/prod_pascal_assign.c:5:8: error: ':=' is Pascal's assignment; C assigns with '='
