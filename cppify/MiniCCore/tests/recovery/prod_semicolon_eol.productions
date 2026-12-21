@@ -1,0 +1,1 @@
+tests/recovery/prod_semicolon_eol.c:5:5: error: missing ';' at the end of line 4

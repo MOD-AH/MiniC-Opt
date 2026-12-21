@@ -81,6 +81,9 @@ static std::string operandStr(const Operand& o) {
     return "";
 }
 
+std::string operandText(const Operand& o) { return operandStr(o); }
+std::string opText(Op op) { std::string s = opSymbol(op); return s == "?" ? opName(op) : s; }
+
 std::string Quad::toString() const {
     std::ostringstream ss;
     // Plain int is the overwhelmingly common case and prints bare, so int-only
@@ -113,7 +116,7 @@ std::string Quad::toString() const {
         case Op::COPY:
             ss << operandStr(result) << " = " << operandStr(arg1);
             return ss.str();
-        case Op::NEG: case Op::NOT:
+        case Op::NEG: case Op::NOT: case Op::BITNOT:
             ss << operandStr(result) << " = " << opName(op) << operandStr(arg1) << tySuffix;
             return ss.str();
         case Op::TO_INT: case Op::TO_FLOAT:

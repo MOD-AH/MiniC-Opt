@@ -94,6 +94,10 @@ struct State {
     int open = 0;              // unclosed ( and [, for the nesting limit
     bool quietNext = false;    // a diagnostic was already given for this syntax error
     bool tooDeep = false;      // the nesting limit was reported (once is enough)
+    // For the Explorer's table-driven parsers (table_parsers.cpp): the token
+    // positions this feed turned into TYPEDEF_NAME (1) or LEXERROR (2), so
+    // they read exactly the terminals this parser read.
+    std::vector<std::pair<size_t, int>> retagged;
 };
 
 }}  // namespace minic::bisonp
@@ -102,7 +106,7 @@ struct State {
 #define YYLLOC_DEFAULT(Cur, Rhs, N) \
     do { (Cur) = (N) ? YYRHSLOC(Rhs, 1) : YYRHSLOC(Rhs, 0); } while (0)
 
-#line 106 "src/parser/parser_bison.hpp"
+#line 110 "src/parser/parser_bison.hpp"
 
 
 # include <cstdlib> // std::abort
@@ -238,7 +242,7 @@ struct State {
 
 #line 33 "src/parser/parser_bison.y"
 namespace minic { namespace bisonp {
-#line 242 "src/parser/parser_bison.hpp"
+#line 246 "src/parser/parser_bison.hpp"
 
 
 
@@ -3927,7 +3931,7 @@ switch (yykind)
 
 #line 33 "src/parser/parser_bison.y"
 } } // minic::bisonp
-#line 3931 "src/parser/parser_bison.hpp"
+#line 3935 "src/parser/parser_bison.hpp"
 
 
 

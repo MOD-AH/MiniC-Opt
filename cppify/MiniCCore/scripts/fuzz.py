@@ -20,6 +20,7 @@ Usage: scripts/fuzz.py [--count N] [--seed S] [--keep DIR]
 Exit status: 0 when nothing mismatches.
 """
 import argparse
+import platform
 import os
 import random
 import shutil
@@ -32,7 +33,15 @@ BIN = os.path.join(ROOT, "build", "minic")
 CONFIGS = (["--run", "--no-opt"], ["--run", "--preset=classic"], ["--run", "--preset=optimized"],
            ["--run", "--opt=sccp"], ["--run", "--opt=gvn"], ["--run", "--opt=licm-ssa"],
            ["--run", "--opt=ssa-dce"], ["--run-ast"], ["--run-vm", "--preset=optimized"],
-           ["--run", "--lexer=handwritten", "--parser=bison", "--preset=optimized"])
+           ["--run", "--lexer=handwritten", "--parser=bison", "--preset=optimized"],
+           # Explorer choices (26 Nov): a table-driven lexer and parser, and the stack VM.
+           ["--run", "--lexer=nfa", "--parser=lalr", "--preset=classic"], ["--run-stackvm", "--preset=optimized"])
+# The native back end targets Apple ARM64 only (roadmap 6.x).
+if sys.platform == "darwin" and platform.machine() == "arm64":
+    CONFIGS += (["--run-native", "--no-opt"], ["--run-native", "--preset=optimized"],
+                ["--run-native", "--preset=optimized", "--isel=dragon"],
+                ["--run-native", "--no-opt", "--isel=dp", "--regalloc=graph"],
+                ["--run-native", "--preset=optimized", "--native-checks"])   # checks never misfire
 
 
 def gen(rng):

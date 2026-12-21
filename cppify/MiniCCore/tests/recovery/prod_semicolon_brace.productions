@@ -1,0 +1,1 @@
+tests/recovery/prod_semicolon_brace.c:7:5: error: missing ';' before '}'

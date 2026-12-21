@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// `Cppify --render-snapshots <trace.json> <out-dir>`: renders the dock's
+/// `Cppify --render-snapshots <trace.json> <out-dir> [--optimized | --explorer]`: renders the dock's
 /// panels offscreen, from a real compiler trace, to PNG files, then exits.
 /// It exists so the panels can be checked by eye (and shown in the report)
 /// without opening a window or driving the app.
@@ -18,6 +18,19 @@ enum SnapshotRenderer {
             if let s = result.source { model.source = s }
             model.state = AppModel.outcome(of: result, subsetIssues: false)
             if args.contains("--optimized") { model.pipeline.apply(preset: "optimized") }
+            // --explorer: the Explorer preset, with the choices the trace was compiled under.
+            if args.contains("--explorer") {
+                model.pipeline.apply(preset: "explorer")
+                let c = result.choices ?? [:]
+                if let v = c["lexer"] { model.pipeline.lexer = v }
+                if let v = c["parser"] { model.pipeline.parser = v }
+                if let v = c["recovery"] { model.pipeline.recovery = v == "default" ? "" : v }
+                if let v = c["irView"] { model.pipeline.irView = v }
+                if let v = c["dataflow"] { model.pipeline.dataflow = v }
+                if let v = c["dominators"] { model.pipeline.dominators = v }
+                if let v = c["isel"] { model.pipeline.isel = v }
+                if let v = c["regalloc"] { model.pipeline.regalloc = v }
+            }
             model.techniques = (try? JSONDecoder().decode([Technique].self,
                 from: Data(contentsOf: trace.deletingLastPathComponent().appendingPathComponent("registry.json")))) ?? []
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
@@ -39,7 +52,8 @@ enum SnapshotRenderer {
                 model.viewTab = tab
                 save("view-" + tab.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"), ViewsPanel(model: model), height: 520)
             }
-            model.bench = BenchResult(runs: 9, compileMs: 0.23, quadMs: 63.7, vmMs: 16.6, astMs: 41.6, agree: true)
+            model.bench = BenchResult(runs: 9, compileMs: 0.23, quadMs: 63.7, vmMs: 16.6, astMs: 41.6, stackMs: 28.4,
+                                      nativeMs: 0.41, nativeBuildMs: 92, nativeError: nil, agree: true)
             model.viewTab = .benchmark
             save("view-benchmark", ViewsPanel(model: model), height: 260)
         } catch {
@@ -71,6 +85,15 @@ struct AdaptiveScroll<Content: View>: View {
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .clipped()
+        } else if axes == [.horizontal, .vertical] {
+            // A scroll view that scrolls both ways centres content smaller
+            // than itself (the AST and SSA listings floated mid-panel). At
+            // least the viewport's size, content starts at the top left.
+            GeometryReader { geo in
+                ScrollView(axes, showsIndicators: showsIndicators) {
+                    content.frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
+                }
+            }
         } else {
             ScrollView(axes, showsIndicators: showsIndicators) { content }
         }

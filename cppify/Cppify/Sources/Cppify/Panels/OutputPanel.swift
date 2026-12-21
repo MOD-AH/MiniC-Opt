@@ -18,6 +18,8 @@ struct OutputPanel: View {
                         switch model.pipeline.engine {
                         case "vm":  return ("bytecode VM", engines?.vm.output ?? run.optimized.output, engines?.vm.exitCode ?? run.optimized.exitCode)
                         case "ast": return ("AST interpreter", engines?.reference.output ?? run.optimized.output, engines?.reference.exitCode ?? run.optimized.exitCode)
+                        case "native": return ("native ARM64", engines?.native?.output ?? run.optimized.output, engines?.native?.exitCode ?? run.optimized.exitCode)
+                        case "stackvm": return ("stack VM", engines?.stackvm?.output ?? run.optimized.output, engines?.stackvm?.exitCode ?? run.optimized.exitCode)
                         default:    return ("quad interpreter", run.optimized.output, run.optimized.exitCode)
                         }
                     }()

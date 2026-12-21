@@ -7,7 +7,10 @@
 
 namespace minic {
 
-enum class LexerKind { HANDWRITTEN, RE2C };
+enum class LexerKind { HANDWRITTEN, RE2C, FLEX, NFA, DIRECT };
+// --lexer= value for each kind, and back ("" / HANDWRITTEN if unknown).
+const char* lexerName(LexerKind k);
+LexerKind lexerKindOf(const std::string& name);
 
 struct LexResult {
     std::vector<Token> tokens;

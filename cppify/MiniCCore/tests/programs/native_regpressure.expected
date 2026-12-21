@@ -1,0 +1,11 @@
+many_live(0) = -78
+many_live(1) = -114
+many_live(2) = -150
+many_live(3) = -186
+many_live(4) = -222
+many_live_f(0) = 58.438
+many_live_f(1) = 77.438
+many_live_f(2) = 98.438
+depth = 182
+total = -750
+-238

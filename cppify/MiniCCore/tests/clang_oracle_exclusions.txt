@@ -1,0 +1,3 @@
+# Programs scripts/clang_oracle.py skips: one per line, the file name, then why.
+# Each is still checked against its .expected and, natively, against --run.
+native_args_order.c C leaves argument order unspecified (and x next to x++ in one call undefined); MiniC defines left to right

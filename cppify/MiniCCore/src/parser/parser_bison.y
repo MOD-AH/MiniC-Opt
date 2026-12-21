@@ -97,6 +97,10 @@ struct State {
     int open = 0;              // unclosed ( and [, for the nesting limit
     bool quietNext = false;    // a diagnostic was already given for this syntax error
     bool tooDeep = false;      // the nesting limit was reported (once is enough)
+    // For the Explorer's table-driven parsers (table_parsers.cpp): the token
+    // positions this feed turned into TYPEDEF_NAME (1) or LEXERROR (2), so
+    // they read exactly the terminals this parser read.
+    std::vector<std::pair<size_t, int>> retagged;
 };
 
 }}  // namespace minic::bisonp
@@ -910,7 +914,8 @@ Parser::token_kind_type kindOf(Tok t) {
 
 // The token feed, with the typedef-name feedback described at the top.
 Parser::symbol_type yylex(State& st) {
-    const Token& t = st.toks[st.next < st.toks.size() ? st.next : st.toks.size() - 1];
+    size_t index = st.next < st.toks.size() ? st.next : st.toks.size() - 1;
+    const Token& t = st.toks[index];
     if (st.next < st.toks.size() - 1) ++st.next;
     st.last = t;
     Pos p{t.line, t.col};
@@ -933,13 +938,17 @@ Parser::symbol_type yylex(State& st) {
                 st.quietNext = true;
                 st.tooDeep = true;
             }
+            st.retagged.push_back({index, 2});
             return Parser::symbol_type(Parser::token::LEXERROR, t, p);
         }
         ++st.open;
     } else if ((kind == Tok::RPAREN || kind == Tok::RBRACKET) && st.open > 0) {
         --st.open;
     }
-    if (typedefName) return Parser::symbol_type(Parser::token::TYPEDEF_NAME, t, p);
+    if (typedefName) {
+        st.retagged.push_back({index, 1});
+        return Parser::symbol_type(Parser::token::TYPEDEF_NAME, t, p);
+    }
     if (kind == Tok::END_OF_FILE) return Parser::make_YYEOF(p);
     return Parser::symbol_type(kindOf(kind), t, p);
 }

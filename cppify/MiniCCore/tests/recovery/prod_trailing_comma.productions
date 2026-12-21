@@ -1,0 +1,1 @@
+tests/recovery/prod_trailing_comma.c:5:29: error: trailing ',' in the argument list

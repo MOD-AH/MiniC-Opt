@@ -20,8 +20,15 @@ let package = Package(
             name: "Cppify",
             path: "Sources/Cppify",
             resources: [.copy("../../Resources/minic-trace"),
+                        .copy("../../Resources/libminicrt.a"),
                         .copy("../../Resources/samples"),
                         .copy("../../Resources/wordmark.tiff")]
+        ),
+        // Phase A step 7: contract tests against the bundled compiler.
+        .testTarget(
+            name: "CppifyTests",
+            dependencies: ["Cppify"],
+            path: "Tests/CppifyTests"
         )
     ]
 )

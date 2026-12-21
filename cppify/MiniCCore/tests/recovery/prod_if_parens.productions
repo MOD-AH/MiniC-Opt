@@ -1,0 +1,1 @@
+tests/recovery/prod_if_parens.c:5:8: error: missing parentheses around the if condition; write if (condition)

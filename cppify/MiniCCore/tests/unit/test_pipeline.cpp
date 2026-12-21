@@ -6,7 +6,9 @@
 #include "pipeline.h"
 #include "ssa.h"
 #include "verify.h"
+#include "trace_json.h"
 
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -229,6 +231,33 @@ TEST(pipeline_rejects_bad_repeat_and_keys) {
     CHECK(!parsePipelineConfig(R"({"groups":[{"passes":["fold"]}]})" "x", p, err));
 }
 
+// A stepping view maps every quad to a source line. Strength reduction and
+// out-of-SSA create quads of their own; they must carry a line too.
+TEST(pipeline_presets_leave_no_quad_without_a_line) {
+    const char* src =
+        "int main() {\n"
+        "  int i; int s;\n"
+        "  s = 0;\n"
+        "  for (i = 0; i < 10; i = i + 1) {\n"
+        "    s = s + i * 4;\n"
+        "  }\n"
+        "  return s;\n"
+        "}\n";
+    for (const char* preset : {"classic", "optimized"}) {
+        Pipeline p;
+        std::string err;
+        CHECK(presetPipeline(preset, p, err));
+        CFG c(th::funcOf(src));
+        PipelineRun run;
+        runPipeline(c, p, {}, "main", true, nullptr, run);
+        int lineless = 0;
+        for (const auto& b : c.blocks())
+            for (const Quad& q : b.code)
+                if (q.op != Op::LABEL && q.srcLine <= 0) ++lineless;
+        CHECK_EQ(lineless, 0);
+    }
+}
+
 TEST(pipeline_keeps_order_and_repeats) {
     Pipeline p;
     std::string err;
@@ -258,4 +287,18 @@ TEST(registry_every_pass_is_registered) {
         for (const auto& t : techniqueRegistry()) if (t.id == n && t.status == "Available") found = true;
         CHECK(found);
     }
+}
+
+// Phase A (8 Dec 2026): a program may print any byte, but the trace is JSON,
+// which must be UTF-8. Well-formed sequences pass through; every other byte
+// becomes U+FFFD, so the app's JSONDecoder always gets a valid document.
+TEST(trace_json_strings_are_always_valid_utf8) {
+    auto json = [](const std::string& s) { std::ostringstream os; writeJsonString(os, s); return os.str(); };
+    CHECK_EQ(json("H\xffi"), std::string("\"H\\ufffdi\""));                  // putchar(255)
+    CHECK_EQ(json("caf\xc3\xa9"), std::string("\"caf\xc3\xa9\""));          // é, well-formed: kept
+    CHECK_EQ(json("\xe2\x82\xac"), std::string("\"\xe2\x82\xac\""));        // €, three bytes: kept
+    CHECK_EQ(json("\xc0\xaf"), std::string("\"\\ufffd\\ufffd\""));          // overlong '/': rejected
+    CHECK_EQ(json("\xed\xa0\x80"), std::string("\"\\ufffd\\ufffd\\ufffd\"")); // a surrogate: rejected
+    CHECK_EQ(json("a\xe2\x82"), std::string("\"a\\ufffd\\ufffd\""));         // truncated at the end
+    CHECK_EQ(json("\x01\n"), std::string("\"\\u0001\\n\""));                 // control characters as before
 }

@@ -28,6 +28,8 @@ public:
     // Returns true iff analysis produced zero diagnostics.
     bool analyze(Program& prog);
     const std::vector<Diagnostic>& errors() const { return sink_.all(); }
+    // Every scope analysis entered, with what it declared (--dump-scopes).
+    const std::vector<ScopeRecord>& scopes() const { return symtab_.records(); }
 
     void visit(IntLit&) override;
     void visit(FloatLit&) override;

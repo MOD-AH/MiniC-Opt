@@ -117,7 +117,9 @@ private:
     // visit() is void (double dispatch), so expression codegen threads its
     // result Operand through this instead of a return value.
     Operand lastValue_;
-    Operand genExpr(Expr& e) { e.accept(*this); return lastValue_; }
+    Operand genExpr(Expr& e) { e.accept(*this); noteKind(lastValue_, e.resolvedType); return lastValue_; }
+    // Records a name's value kind for the native back end (see IRFunction).
+    void noteKind(const Operand& o, const TypeSpec& t);
 
     // break/continue targets of the innermost enclosing loop.
     struct LoopCtx { Operand breakLabel, continueLabel; };

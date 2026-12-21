@@ -51,7 +51,7 @@
 
 
 // Unqualified %code blocks.
-#line 109 "src/parser/parser_bison.y"
+#line 113 "src/parser/parser_bison.y"
 
 namespace minic { namespace bisonp {
 Parser::symbol_type yylex(State& st);
@@ -1521,7 +1521,7 @@ namespace minic { namespace bisonp {
           switch (yyn)
             {
   case 6: // top_decl: decl_pushed var_declarators "';'"
-#line 201 "src/parser/parser_bison.y"
+#line 205 "src/parser/parser_bison.y"
                                        {
           st.declType.resize(yystack_[2].value.as < int > ());
           for (auto& d : yystack_[1].value.as < std::vector<std::unique_ptr<VarDecl>> > ()) st.prog->decls.push_back(std::move(d));
@@ -1530,7 +1530,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 7: // top_decl: decl_pushed named "'('" params "')'" compound
-#line 205 "src/parser/parser_bison.y"
+#line 209 "src/parser/parser_bison.y"
                                                       {
           // A function definition. Every parameter must be named.
           TypeSpec rt = st.ctx.finishType(st.declType[yystack_[5].value.as < int > ()]);
@@ -1555,7 +1555,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 8: // top_decl: decl_pushed named "'('" params "')'" "';'"
-#line 225 "src/parser/parser_bison.y"
+#line 229 "src/parser/parser_bison.y"
                                                   {
           // A prototype: functions are collected before any body is checked,
           // so it carries nothing this compiler needs and is discarded.
@@ -1565,31 +1565,31 @@ namespace minic { namespace bisonp {
     break;
 
   case 9: // top_decl: error "';'"
-#line 230 "src/parser/parser_bison.y"
+#line 234 "src/parser/parser_bison.y"
                    { yyerrok; st.declType.clear(); }
 #line 1571 "src/parser/parser_bison.cpp"
     break;
 
   case 10: // top_decl: error "'}'"
-#line 231 "src/parser/parser_bison.y"
+#line 235 "src/parser/parser_bison.y"
                    { yyerrok; st.declType.clear(); }
 #line 1577 "src/parser/parser_bison.cpp"
     break;
 
   case 11: // decl_pushed: decl_specs
-#line 240 "src/parser/parser_bison.y"
+#line 244 "src/parser/parser_bison.y"
                  { yylhs.value.as < int > () = static_cast<int>(st.declType.size()); st.declType.push_back(yystack_[0].value.as < ParseContext::TypeWords > ()); }
 #line 1583 "src/parser/parser_bison.cpp"
     break;
 
   case 12: // decl_specs: type_end
-#line 246 "src/parser/parser_bison.y"
+#line 250 "src/parser/parser_bison.y"
                   { yylhs.value.as < ParseContext::TypeWords > () = yystack_[0].value.as < ParseContext::TypeWords > (); }
 #line 1589 "src/parser/parser_bison.cpp"
     break;
 
   case 13: // decl_specs: prefix_list
-#line 247 "src/parser/parser_bison.y"
+#line 251 "src/parser/parser_bison.y"
                   {
           if (!yystack_[0].value.as < ParseContext::TypeWords > ().sawAny) {
               st.sink.add(st.last.line, st.last.col,
@@ -1603,7 +1603,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 14: // decl_specs: prefix_list type_end
-#line 256 "src/parser/parser_bison.y"
+#line 260 "src/parser/parser_bison.y"
                            {
           yylhs.value.as < ParseContext::TypeWords > () = yystack_[1].value.as < ParseContext::TypeWords > ();
           yylhs.value.as < ParseContext::TypeWords > ().t = yystack_[0].value.as < ParseContext::TypeWords > ().t;
@@ -1613,109 +1613,109 @@ namespace minic { namespace bisonp {
     break;
 
   case 15: // prefix_list: prefix_item
-#line 265 "src/parser/parser_bison.y"
+#line 269 "src/parser/parser_bison.y"
                               { yylhs.value.as < ParseContext::TypeWords > () = ParseContext::TypeWords{}; apply(yylhs.value.as < ParseContext::TypeWords > (), yystack_[0].value.as < int > ()); }
 #line 1619 "src/parser/parser_bison.cpp"
     break;
 
   case 16: // prefix_list: prefix_list prefix_item
-#line 266 "src/parser/parser_bison.y"
+#line 270 "src/parser/parser_bison.y"
                               { yylhs.value.as < ParseContext::TypeWords > () = yystack_[1].value.as < ParseContext::TypeWords > (); apply(yylhs.value.as < ParseContext::TypeWords > (), yystack_[0].value.as < int > ()); }
 #line 1625 "src/parser/parser_bison.cpp"
     break;
 
   case 17: // prefix_item: "'static'"
-#line 270 "src/parser/parser_bison.y"
+#line 274 "src/parser/parser_bison.y"
                { yylhs.value.as < int > () = 0; }
 #line 1631 "src/parser/parser_bison.cpp"
     break;
 
   case 18: // prefix_item: "'const'"
-#line 271 "src/parser/parser_bison.y"
+#line 275 "src/parser/parser_bison.y"
                { yylhs.value.as < int > () = 1; }
 #line 1637 "src/parser/parser_bison.cpp"
     break;
 
   case 19: // prefix_item: "'extern'"
-#line 272 "src/parser/parser_bison.y"
+#line 276 "src/parser/parser_bison.y"
                { yylhs.value.as < int > () = 1; }
 #line 1643 "src/parser/parser_bison.cpp"
     break;
 
   case 20: // prefix_item: "'unsigned'"
-#line 273 "src/parser/parser_bison.y"
+#line 277 "src/parser/parser_bison.y"
                { yylhs.value.as < int > () = 2; }
 #line 1649 "src/parser/parser_bison.cpp"
     break;
 
   case 21: // prefix_item: "'signed'"
-#line 274 "src/parser/parser_bison.y"
+#line 278 "src/parser/parser_bison.y"
                { yylhs.value.as < int > () = 3; }
 #line 1655 "src/parser/parser_bison.cpp"
     break;
 
   case 22: // prefix_item: "'long'"
-#line 275 "src/parser/parser_bison.y"
+#line 279 "src/parser/parser_bison.y"
                { yylhs.value.as < int > () = 4; }
 #line 1661 "src/parser/parser_bison.cpp"
     break;
 
   case 23: // prefix_item: "'short'"
-#line 276 "src/parser/parser_bison.y"
+#line 280 "src/parser/parser_bison.y"
                { yylhs.value.as < int > () = 5; }
 #line 1667 "src/parser/parser_bison.cpp"
     break;
 
   case 24: // prefix_item: "'int'"
-#line 277 "src/parser/parser_bison.y"
+#line 281 "src/parser/parser_bison.y"
                { yylhs.value.as < int > () = 6; }
 #line 1673 "src/parser/parser_bison.cpp"
     break;
 
   case 25: // type_end: "'char'"
-#line 282 "src/parser/parser_bison.y"
+#line 286 "src/parser/parser_bison.y"
                    { yylhs.value.as < ParseContext::TypeWords > ().t.base = BaseType::CHAR;  yylhs.value.as < ParseContext::TypeWords > ().sawAny = true; }
 #line 1679 "src/parser/parser_bison.cpp"
     break;
 
   case 26: // type_end: "'float'"
-#line 283 "src/parser/parser_bison.y"
+#line 287 "src/parser/parser_bison.y"
                    { yylhs.value.as < ParseContext::TypeWords > ().t.base = BaseType::FLOAT; yylhs.value.as < ParseContext::TypeWords > ().sawAny = true; }
 #line 1685 "src/parser/parser_bison.cpp"
     break;
 
   case 27: // type_end: "'double'"
-#line 284 "src/parser/parser_bison.y"
+#line 288 "src/parser/parser_bison.y"
                    { yylhs.value.as < ParseContext::TypeWords > ().t.base = BaseType::FLOAT; yylhs.value.as < ParseContext::TypeWords > ().t.isDouble = true; yylhs.value.as < ParseContext::TypeWords > ().sawAny = true; }
 #line 1691 "src/parser/parser_bison.cpp"
     break;
 
   case 28: // type_end: "'void'"
-#line 285 "src/parser/parser_bison.y"
+#line 289 "src/parser/parser_bison.y"
                    { yylhs.value.as < ParseContext::TypeWords > ().t.base = BaseType::VOID;  yylhs.value.as < ParseContext::TypeWords > ().sawAny = true; }
 #line 1697 "src/parser/parser_bison.cpp"
     break;
 
   case 29: // type_end: struct_spec
-#line 286 "src/parser/parser_bison.y"
+#line 290 "src/parser/parser_bison.y"
                    { yylhs.value.as < ParseContext::TypeWords > () = yystack_[0].value.as < ParseContext::TypeWords > (); }
 #line 1703 "src/parser/parser_bison.cpp"
     break;
 
   case 30: // type_end: enum_spec
-#line 287 "src/parser/parser_bison.y"
+#line 291 "src/parser/parser_bison.y"
                    { yylhs.value.as < ParseContext::TypeWords > () = yystack_[0].value.as < ParseContext::TypeWords > (); }
 #line 1709 "src/parser/parser_bison.cpp"
     break;
 
   case 31: // type_end: "a type name"
-#line 288 "src/parser/parser_bison.y"
+#line 292 "src/parser/parser_bison.y"
                    { yylhs.value.as < ParseContext::TypeWords > ().t = st.ctx.typedefs[yystack_[0].value.as < Token > ().lexeme]; yylhs.value.as < ParseContext::TypeWords > ().sawAny = true; }
 #line 1715 "src/parser/parser_bison.cpp"
     break;
 
   case 32: // struct_spec: "'struct'" "an identifier"
-#line 292 "src/parser/parser_bison.y"
+#line 296 "src/parser/parser_bison.y"
                    {
           yylhs.value.as < ParseContext::TypeWords > ().t = TypeSpec{};
           yylhs.value.as < ParseContext::TypeWords > ().t.base = BaseType::STRUCT;
@@ -1726,13 +1726,13 @@ namespace minic { namespace bisonp {
     break;
 
   case 33: // $@1: %empty
-#line 298 "src/parser/parser_bison.y"
+#line 302 "src/parser/parser_bison.y"
                           { st.ctx.beginStruct(yystack_[1].value.as < Token > ().lexeme, yystack_[1].value.as < Token > ().line, yystack_[1].value.as < Token > ().col); }
 #line 1732 "src/parser/parser_bison.cpp"
     break;
 
   case 34: // struct_spec: "'struct'" "an identifier" "'{'" $@1 fields "'}'"
-#line 298 "src/parser/parser_bison.y"
+#line 302 "src/parser/parser_bison.y"
                                                                                             {
           yylhs.value.as < ParseContext::TypeWords > ().t = TypeSpec{};
           yylhs.value.as < ParseContext::TypeWords > ().t.base = BaseType::STRUCT;
@@ -1744,13 +1744,13 @@ namespace minic { namespace bisonp {
     break;
 
   case 35: // @2: %empty
-#line 305 "src/parser/parser_bison.y"
+#line 309 "src/parser/parser_bison.y"
                          { yylhs.value.as < int > () = st.ctx.beginStruct("", yystack_[0].value.as < Token > ().line, yystack_[0].value.as < Token > ().col); }
 #line 1750 "src/parser/parser_bison.cpp"
     break;
 
   case 36: // struct_spec: "'struct'" "'{'" @2 fields "'}'"
-#line 305 "src/parser/parser_bison.y"
+#line 309 "src/parser/parser_bison.y"
                                                                                          {
           yylhs.value.as < ParseContext::TypeWords > ().t = TypeSpec{};
           yylhs.value.as < ParseContext::TypeWords > ().t.base = BaseType::STRUCT;
@@ -1762,13 +1762,13 @@ namespace minic { namespace bisonp {
     break;
 
   case 38: // fields: fields decl_pushed field_declarators "';'"
-#line 316 "src/parser/parser_bison.y"
+#line 320 "src/parser/parser_bison.y"
                                                 { st.declType.resize(yystack_[2].value.as < int > ()); }
 #line 1768 "src/parser/parser_bison.cpp"
     break;
 
   case 41: // field_declarator: named dims
-#line 325 "src/parser/parser_bison.y"
+#line 329 "src/parser/parser_bison.y"
                  {
           TypeSpec t = st.ctx.finishType(st.declType.back());
           t.ptrDepth += yystack_[1].value.as < DeclHead > ().stars;
@@ -1779,43 +1779,43 @@ namespace minic { namespace bisonp {
     break;
 
   case 42: // enum_spec: "'enum'" "an identifier"
-#line 334 "src/parser/parser_bison.y"
+#line 338 "src/parser/parser_bison.y"
                                                          { yylhs.value.as < ParseContext::TypeWords > ().sawAny = true; }
 #line 1785 "src/parser/parser_bison.cpp"
     break;
 
   case 43: // $@3: %empty
-#line 335 "src/parser/parser_bison.y"
+#line 339 "src/parser/parser_bison.y"
                         { st.ctx.resetEnum(); }
 #line 1791 "src/parser/parser_bison.cpp"
     break;
 
   case 44: // enum_spec: "'enum'" "an identifier" "'{'" $@3 enumerators "'}'"
-#line 335 "src/parser/parser_bison.y"
+#line 339 "src/parser/parser_bison.y"
                                                                    { yylhs.value.as < ParseContext::TypeWords > ().sawAny = true; }
 #line 1797 "src/parser/parser_bison.cpp"
     break;
 
   case 45: // $@4: %empty
-#line 336 "src/parser/parser_bison.y"
+#line 340 "src/parser/parser_bison.y"
                   { st.ctx.resetEnum(); }
 #line 1803 "src/parser/parser_bison.cpp"
     break;
 
   case 46: // enum_spec: "'enum'" "'{'" $@4 enumerators "'}'"
-#line 336 "src/parser/parser_bison.y"
+#line 340 "src/parser/parser_bison.y"
                                                                    { yylhs.value.as < ParseContext::TypeWords > ().sawAny = true; }
 #line 1809 "src/parser/parser_bison.cpp"
     break;
 
   case 52: // enumerator: "an identifier"
-#line 351 "src/parser/parser_bison.y"
+#line 355 "src/parser/parser_bison.y"
             { st.ctx.addEnumerator(yystack_[0].value.as < Token > ().lexeme, false, 0); }
 #line 1815 "src/parser/parser_bison.cpp"
     break;
 
   case 53: // enumerator: "an identifier" "'='" conditional
-#line 352 "src/parser/parser_bison.y"
+#line 356 "src/parser/parser_bison.y"
                                {
           st.ctx.addEnumerator(yystack_[2].value.as < Token > ().lexeme, true, st.ctx.constInt(*yystack_[0].value.as < std::unique_ptr<Expr> > (), yystack_[0].location.line, yystack_[0].location.col, "an enumerator value"));
       }
@@ -1823,13 +1823,13 @@ namespace minic { namespace bisonp {
     break;
 
   case 54: // typedef_decl: "'typedef'" decl_pushed typedef_list "';'"
-#line 358 "src/parser/parser_bison.y"
+#line 362 "src/parser/parser_bison.y"
                                             { st.declType.resize(yystack_[2].value.as < int > ()); }
 #line 1829 "src/parser/parser_bison.cpp"
     break;
 
   case 57: // typedef_item: named dims
-#line 367 "src/parser/parser_bison.y"
+#line 371 "src/parser/parser_bison.y"
                  {
           TypeSpec t = st.ctx.finishType(st.declType.back());
           t.ptrDepth += yystack_[1].value.as < DeclHead > ().stars;
@@ -1840,79 +1840,79 @@ namespace minic { namespace bisonp {
     break;
 
   case 58: // stars: %empty
-#line 377 "src/parser/parser_bison.y"
+#line 381 "src/parser/parser_bison.y"
              { yylhs.value.as < int > () = 0; }
 #line 1846 "src/parser/parser_bison.cpp"
     break;
 
   case 59: // stars: stars1
-#line 378 "src/parser/parser_bison.y"
+#line 382 "src/parser/parser_bison.y"
              { yylhs.value.as < int > () = yystack_[0].value.as < int > (); }
 #line 1852 "src/parser/parser_bison.cpp"
     break;
 
   case 60: // stars1: "'*'"
-#line 382 "src/parser/parser_bison.y"
+#line 386 "src/parser/parser_bison.y"
                    { yylhs.value.as < int > () = 1; }
 #line 1858 "src/parser/parser_bison.cpp"
     break;
 
   case 61: // stars1: stars1 "'*'"
-#line 383 "src/parser/parser_bison.y"
+#line 387 "src/parser/parser_bison.y"
                    { yylhs.value.as < int > () = yystack_[1].value.as < int > () + 1; }
 #line 1864 "src/parser/parser_bison.cpp"
     break;
 
   case 62: // stars1: stars1 "'const'"
-#line 384 "src/parser/parser_bison.y"
+#line 388 "src/parser/parser_bison.y"
                    { yylhs.value.as < int > () = yystack_[1].value.as < int > (); }
 #line 1870 "src/parser/parser_bison.cpp"
     break;
 
   case 63: // named: "an identifier"
-#line 392 "src/parser/parser_bison.y"
+#line 396 "src/parser/parser_bison.y"
                           { yylhs.value.as < DeclHead > ().name = yystack_[0].value.as < Token > (); }
 #line 1876 "src/parser/parser_bison.cpp"
     break;
 
   case 64: // named: stars1 "an identifier"
-#line 393 "src/parser/parser_bison.y"
+#line 397 "src/parser/parser_bison.y"
                           { yylhs.value.as < DeclHead > ().stars = yystack_[1].value.as < int > (); yylhs.value.as < DeclHead > ().name = yystack_[0].value.as < Token > (); }
 #line 1882 "src/parser/parser_bison.cpp"
     break;
 
   case 65: // named: stars1 "a type name"
-#line 394 "src/parser/parser_bison.y"
+#line 398 "src/parser/parser_bison.y"
                           { yylhs.value.as < DeclHead > ().stars = yystack_[1].value.as < int > (); yylhs.value.as < DeclHead > ().name = yystack_[0].value.as < Token > (); }
 #line 1888 "src/parser/parser_bison.cpp"
     break;
 
   case 66: // type_name: decl_specs stars
-#line 398 "src/parser/parser_bison.y"
+#line 402 "src/parser/parser_bison.y"
                        { yylhs.value.as < TypeSpec > () = st.ctx.finishType(yystack_[1].value.as < ParseContext::TypeWords > ()); yylhs.value.as < TypeSpec > ().ptrDepth += yystack_[0].value.as < int > (); }
 #line 1894 "src/parser/parser_bison.cpp"
     break;
 
   case 67: // dims: %empty
-#line 402 "src/parser/parser_bison.y"
+#line 406 "src/parser/parser_bison.y"
                { }
 #line 1900 "src/parser/parser_bison.cpp"
     break;
 
   case 68: // dims: dims dim
-#line 403 "src/parser/parser_bison.y"
+#line 407 "src/parser/parser_bison.y"
                { yylhs.value.as < std::vector<ParseContext::Dim> > () = std::move(yystack_[1].value.as < std::vector<ParseContext::Dim> > ()); yylhs.value.as < std::vector<ParseContext::Dim> > ().push_back(std::move(yystack_[0].value.as < ParseContext::Dim > ())); }
 #line 1906 "src/parser/parser_bison.cpp"
     break;
 
   case 69: // dim: "'['" "']'"
-#line 407 "src/parser/parser_bison.y"
+#line 411 "src/parser/parser_bison.y"
                                     { yylhs.value.as < ParseContext::Dim > ().line = yystack_[1].value.as < Token > ().line; yylhs.value.as < ParseContext::Dim > ().col = yystack_[1].value.as < Token > ().col; }
 #line 1912 "src/parser/parser_bison.cpp"
     break;
 
   case 70: // dim: "'['" conditional "']'"
-#line 408 "src/parser/parser_bison.y"
+#line 412 "src/parser/parser_bison.y"
                                     {
           yylhs.value.as < ParseContext::Dim > ().line = yystack_[2].value.as < Token > ().line; yylhs.value.as < ParseContext::Dim > ().col = yystack_[2].value.as < Token > ().col;
           yylhs.value.as < ParseContext::Dim > ().exprLine = yystack_[1].location.line; yylhs.value.as < ParseContext::Dim > ().exprCol = yystack_[1].location.col;
@@ -1922,19 +1922,19 @@ namespace minic { namespace bisonp {
     break;
 
   case 71: // var_declarators: var_declarator
-#line 418 "src/parser/parser_bison.y"
+#line 422 "src/parser/parser_bison.y"
                                             { yylhs.value.as < std::vector<std::unique_ptr<VarDecl>> > ().push_back(std::move(yystack_[0].value.as < std::unique_ptr<VarDecl> > ())); }
 #line 1928 "src/parser/parser_bison.cpp"
     break;
 
   case 72: // var_declarators: var_declarators "','" var_declarator
-#line 419 "src/parser/parser_bison.y"
+#line 423 "src/parser/parser_bison.y"
                                             { yylhs.value.as < std::vector<std::unique_ptr<VarDecl>> > () = std::move(yystack_[2].value.as < std::vector<std::unique_ptr<VarDecl>> > ()); yylhs.value.as < std::vector<std::unique_ptr<VarDecl>> > ().push_back(std::move(yystack_[0].value.as < std::unique_ptr<VarDecl> > ())); }
 #line 1934 "src/parser/parser_bison.cpp"
     break;
 
   case 73: // @5: %empty
-#line 423 "src/parser/parser_bison.y"
+#line 427 "src/parser/parser_bison.y"
                            {
           // Dimensions are applied before the initializer is read, so their
           // diagnostics come first, as in the hand-written parser.
@@ -1946,7 +1946,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 74: // var_declarator: named dims @5 init_opt
-#line 429 "src/parser/parser_bison.y"
+#line 433 "src/parser/parser_bison.y"
                  {
           yylhs.value.as < std::unique_ptr<VarDecl> > () = st.ctx.declarator(yystack_[1].value.as < TypeSpec > (), yystack_[3].value.as < DeclHead > ().name, std::move(yystack_[0].value.as < ParseContext::Initializer > ()));
       }
@@ -1954,13 +1954,13 @@ namespace minic { namespace bisonp {
     break;
 
   case 75: // init_opt: %empty
-#line 435 "src/parser/parser_bison.y"
+#line 439 "src/parser/parser_bison.y"
              { yylhs.value.as < ParseContext::Initializer > ().kind = ParseContext::Initializer::NONE; }
 #line 1960 "src/parser/parser_bison.cpp"
     break;
 
   case 76: // init_opt: "'='" init_node
-#line 436 "src/parser/parser_bison.y"
+#line 440 "src/parser/parser_bison.y"
                        {
           ParseContext::InitNode& n = yystack_[0].value.as < ParseContext::InitNode > ();
           const TypeSpec& t = yystack_[2].value.as< TypeSpec > ();
@@ -1981,13 +1981,13 @@ namespace minic { namespace bisonp {
     break;
 
   case 77: // init_node: assignment
-#line 455 "src/parser/parser_bison.y"
+#line 459 "src/parser/parser_bison.y"
                             { yylhs.value.as < ParseContext::InitNode > ().expr = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); yylhs.value.as < ParseContext::InitNode > ().line = yystack_[0].location.line; yylhs.value.as < ParseContext::InitNode > ().col = yystack_[0].location.col; }
 #line 1987 "src/parser/parser_bison.cpp"
     break;
 
   case 78: // init_node: "'{'" init_list "'}'"
-#line 456 "src/parser/parser_bison.y"
+#line 460 "src/parser/parser_bison.y"
                               {
           yylhs.value.as < ParseContext::InitNode > ().isList = true;
           yylhs.value.as < ParseContext::InitNode > ().kids = std::move(yystack_[1].value.as < std::vector<ParseContext::InitNode> > ());
@@ -1997,67 +1997,67 @@ namespace minic { namespace bisonp {
     break;
 
   case 79: // init_list: %empty
-#line 464 "src/parser/parser_bison.y"
+#line 468 "src/parser/parser_bison.y"
                        { }
 #line 2003 "src/parser/parser_bison.cpp"
     break;
 
   case 80: // init_list: init_items
-#line 465 "src/parser/parser_bison.y"
+#line 469 "src/parser/parser_bison.y"
                        { yylhs.value.as < std::vector<ParseContext::InitNode> > () = std::move(yystack_[0].value.as < std::vector<ParseContext::InitNode> > ()); }
 #line 2009 "src/parser/parser_bison.cpp"
     break;
 
   case 81: // init_list: init_items "','"
-#line 466 "src/parser/parser_bison.y"
+#line 470 "src/parser/parser_bison.y"
                        { yylhs.value.as < std::vector<ParseContext::InitNode> > () = std::move(yystack_[1].value.as < std::vector<ParseContext::InitNode> > ()); }
 #line 2015 "src/parser/parser_bison.cpp"
     break;
 
   case 82: // init_items: init_node
-#line 470 "src/parser/parser_bison.y"
+#line 474 "src/parser/parser_bison.y"
                                  { yylhs.value.as < std::vector<ParseContext::InitNode> > ().push_back(std::move(yystack_[0].value.as < ParseContext::InitNode > ())); }
 #line 2021 "src/parser/parser_bison.cpp"
     break;
 
   case 83: // init_items: init_items "','" init_node
-#line 471 "src/parser/parser_bison.y"
+#line 475 "src/parser/parser_bison.y"
                                  { yylhs.value.as < std::vector<ParseContext::InitNode> > () = std::move(yystack_[2].value.as < std::vector<ParseContext::InitNode> > ()); yylhs.value.as < std::vector<ParseContext::InitNode> > ().push_back(std::move(yystack_[0].value.as < ParseContext::InitNode > ())); }
 #line 2027 "src/parser/parser_bison.cpp"
     break;
 
   case 84: // params: %empty
-#line 477 "src/parser/parser_bison.y"
+#line 481 "src/parser/parser_bison.y"
                  { }
 #line 2033 "src/parser/parser_bison.cpp"
     break;
 
   case 85: // params: param_list
-#line 478 "src/parser/parser_bison.y"
+#line 482 "src/parser/parser_bison.y"
                  { yylhs.value.as < std::vector<ParamInfo> > () = std::move(yystack_[0].value.as < std::vector<ParamInfo> > ()); }
 #line 2039 "src/parser/parser_bison.cpp"
     break;
 
   case 86: // params: param_list "','" "'.'" "'.'" "'.'"
-#line 479 "src/parser/parser_bison.y"
+#line 483 "src/parser/parser_bison.y"
                                    { yylhs.value.as < std::vector<ParamInfo> > () = std::move(yystack_[4].value.as < std::vector<ParamInfo> > ()); }
 #line 2045 "src/parser/parser_bison.cpp"
     break;
 
   case 87: // param_list: param
-#line 483 "src/parser/parser_bison.y"
+#line 487 "src/parser/parser_bison.y"
                              { yylhs.value.as < std::vector<ParamInfo> > ().push_back(std::move(yystack_[0].value.as < ParamInfo > ())); }
 #line 2051 "src/parser/parser_bison.cpp"
     break;
 
   case 88: // param_list: param_list "','" param
-#line 484 "src/parser/parser_bison.y"
+#line 488 "src/parser/parser_bison.y"
                              { yylhs.value.as < std::vector<ParamInfo> > () = std::move(yystack_[2].value.as < std::vector<ParamInfo> > ()); yylhs.value.as < std::vector<ParamInfo> > ().push_back(std::move(yystack_[0].value.as < ParamInfo > ())); }
 #line 2057 "src/parser/parser_bison.cpp"
     break;
 
   case 89: // param: decl_specs
-#line 488 "src/parser/parser_bison.y"
+#line 492 "src/parser/parser_bison.y"
                  {
           yylhs.value.as < ParamInfo > ().type = st.ctx.finishType(yystack_[0].value.as < ParseContext::TypeWords > ());
           yylhs.value.as < ParamInfo > ().at = Pos{st.last.line, st.last.col};
@@ -2068,7 +2068,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 90: // param: decl_specs stars1
-#line 494 "src/parser/parser_bison.y"
+#line 498 "src/parser/parser_bison.y"
                         {
           yylhs.value.as < ParamInfo > ().type = st.ctx.finishType(yystack_[1].value.as < ParseContext::TypeWords > ());
           yylhs.value.as < ParamInfo > ().type.ptrDepth += yystack_[0].value.as < int > ();
@@ -2079,7 +2079,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 91: // param: decl_specs named dims
-#line 500 "src/parser/parser_bison.y"
+#line 504 "src/parser/parser_bison.y"
                             {
           yylhs.value.as < ParamInfo > ().type = st.ctx.finishType(yystack_[2].value.as < ParseContext::TypeWords > ());
           yylhs.value.as < ParamInfo > ().type.ptrDepth += yystack_[1].value.as < DeclHead > ().stars;
@@ -2091,7 +2091,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 92: // compound: "'{'" block_items "'}'"
-#line 512 "src/parser/parser_bison.y"
+#line 516 "src/parser/parser_bison.y"
                                 {
           yylhs.value.as < std::unique_ptr<CompoundStmt> > () = std::make_unique<CompoundStmt>();
           yylhs.value.as < std::unique_ptr<CompoundStmt> > ()->line = yystack_[2].value.as < Token > ().line; yylhs.value.as < std::unique_ptr<CompoundStmt> > ()->col = yystack_[2].value.as < Token > ().col;
@@ -2101,7 +2101,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 93: // compound: "'{'" block_items "an identifier" "':'" "'}'"
-#line 517 "src/parser/parser_bison.y"
+#line 521 "src/parser/parser_bison.y"
                                             {
           // `label: }`: the label marks an empty statement.
           yylhs.value.as < std::unique_ptr<CompoundStmt> > () = std::make_unique<CompoundStmt>();
@@ -2114,7 +2114,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 94: // compound: "'{'" block_items error "'}'"
-#line 525 "src/parser/parser_bison.y"
+#line 529 "src/parser/parser_bison.y"
                                       {
           yyerrok;
           yylhs.value.as < std::unique_ptr<CompoundStmt> > () = std::make_unique<CompoundStmt>();
@@ -2125,13 +2125,13 @@ namespace minic { namespace bisonp {
     break;
 
   case 95: // block_items: %empty
-#line 534 "src/parser/parser_bison.y"
+#line 538 "src/parser/parser_bison.y"
              { }
 #line 2131 "src/parser/parser_bison.cpp"
     break;
 
   case 96: // block_items: block_items block_item
-#line 535 "src/parser/parser_bison.y"
+#line 539 "src/parser/parser_bison.y"
                              {
           yylhs.value.as < std::vector<std::unique_ptr<Stmt>> > () = std::move(yystack_[1].value.as < std::vector<std::unique_ptr<Stmt>> > ());
           for (auto& s : yystack_[0].value.as < std::vector<std::unique_ptr<Stmt>> > ()) yylhs.value.as < std::vector<std::unique_ptr<Stmt>> > ().push_back(std::move(s));
@@ -2140,37 +2140,37 @@ namespace minic { namespace bisonp {
     break;
 
   case 97: // block_item: statement
-#line 542 "src/parser/parser_bison.y"
+#line 546 "src/parser/parser_bison.y"
                       { yylhs.value.as < std::vector<std::unique_ptr<Stmt>> > ().push_back(std::move(yystack_[0].value.as < std::unique_ptr<Stmt> > ())); }
 #line 2146 "src/parser/parser_bison.cpp"
     break;
 
   case 98: // block_item: local_decl
-#line 543 "src/parser/parser_bison.y"
+#line 547 "src/parser/parser_bison.y"
                       { yylhs.value.as < std::vector<std::unique_ptr<Stmt>> > () = std::move(yystack_[0].value.as < std::vector<std::unique_ptr<Stmt>> > ()); }
 #line 2152 "src/parser/parser_bison.cpp"
     break;
 
   case 99: // block_item: typedef_decl
-#line 544 "src/parser/parser_bison.y"
+#line 548 "src/parser/parser_bison.y"
                       { }
 #line 2158 "src/parser/parser_bison.cpp"
     break;
 
   case 100: // block_item: decl_specs "';'"
-#line 545 "src/parser/parser_bison.y"
+#line 549 "src/parser/parser_bison.y"
                       { }
 #line 2164 "src/parser/parser_bison.cpp"
     break;
 
   case 101: // block_item: error "';'"
-#line 546 "src/parser/parser_bison.y"
+#line 550 "src/parser/parser_bison.y"
                       { yyerrok; }
 #line 2170 "src/parser/parser_bison.cpp"
     break;
 
   case 102: // local_decl: decl_pushed var_declarators "';'"
-#line 550 "src/parser/parser_bison.y"
+#line 554 "src/parser/parser_bison.y"
                                        {
           bool isStatic = st.declType[yystack_[2].value.as < int > ()].isStatic;
           st.declType.resize(yystack_[2].value.as < int > ());
@@ -2186,13 +2186,13 @@ namespace minic { namespace bisonp {
     break;
 
   case 103: // statement: compound
-#line 564 "src/parser/parser_bison.y"
+#line 568 "src/parser/parser_bison.y"
                { yylhs.value.as < std::unique_ptr<Stmt> > () = std::move(yystack_[0].value.as < std::unique_ptr<CompoundStmt> > ()); }
 #line 2192 "src/parser/parser_bison.cpp"
     break;
 
   case 104: // statement: "'if'" "'('" expression "')'" statement
-#line 565 "src/parser/parser_bison.y"
+#line 569 "src/parser/parser_bison.y"
                                                                   {
           yylhs.value.as < std::unique_ptr<Stmt> > ().reset(at(new IfStmt(std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Stmt> > ()), nullptr), yystack_[4].location));
       }
@@ -2200,7 +2200,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 105: // statement: "'if'" "'('" expression "')'" statement "'else'" statement
-#line 568 "src/parser/parser_bison.y"
+#line 572 "src/parser/parser_bison.y"
                                                            {
           yylhs.value.as < std::unique_ptr<Stmt> > ().reset(at(new IfStmt(std::move(yystack_[4].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[2].value.as < std::unique_ptr<Stmt> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Stmt> > ())), yystack_[6].location));
       }
@@ -2208,7 +2208,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 106: // statement: "'while'" "'('" expression "')'" statement
-#line 571 "src/parser/parser_bison.y"
+#line 575 "src/parser/parser_bison.y"
                                                {
           yylhs.value.as < std::unique_ptr<Stmt> > ().reset(at(new WhileStmt(std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Stmt> > ())), yystack_[4].location));
       }
@@ -2216,7 +2216,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 107: // statement: "'do'" statement "'while'" "'('" expression "')'" "';'"
-#line 574 "src/parser/parser_bison.y"
+#line 578 "src/parser/parser_bison.y"
                                                        {
           yylhs.value.as < std::unique_ptr<Stmt> > ().reset(at(new DoStmt(std::move(yystack_[5].value.as < std::unique_ptr<Stmt> > ()), std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ())), yystack_[6].location));
       }
@@ -2224,7 +2224,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 108: // statement: "'for'" "'('" expr_opt "';'" expr_opt "';'" expr_opt "')'" statement
-#line 577 "src/parser/parser_bison.y"
+#line 581 "src/parser/parser_bison.y"
                                                                        {
           yylhs.value.as < std::unique_ptr<Stmt> > ().reset(at(new ForStmt(std::move(yystack_[6].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[4].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Stmt> > ())), yystack_[8].location));
       }
@@ -2232,7 +2232,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 109: // statement: "'for'" "'('" local_decl expr_opt "';'" expr_opt "')'" statement
-#line 580 "src/parser/parser_bison.y"
+#line 584 "src/parser/parser_bison.y"
                                                                     {
           // `for (int i = 0; ...)` is desugared into { int i = 0; for (; ...) body }.
           auto block = std::make_unique<CompoundStmt>();
@@ -2245,37 +2245,37 @@ namespace minic { namespace bisonp {
     break;
 
   case 110: // statement: "'return'" expr_opt "';'"
-#line 588 "src/parser/parser_bison.y"
+#line 592 "src/parser/parser_bison.y"
                              { yylhs.value.as < std::unique_ptr<Stmt> > ().reset(at(new ReturnStmt(std::move(yystack_[1].value.as < std::unique_ptr<Expr> > ())), yystack_[2].location)); }
 #line 2251 "src/parser/parser_bison.cpp"
     break;
 
   case 111: // statement: "'break'" "';'"
-#line 589 "src/parser/parser_bison.y"
+#line 593 "src/parser/parser_bison.y"
                              { yylhs.value.as < std::unique_ptr<Stmt> > ().reset(at(new BreakStmt(), yystack_[1].location)); }
 #line 2257 "src/parser/parser_bison.cpp"
     break;
 
   case 112: // statement: "'continue'" "';'"
-#line 590 "src/parser/parser_bison.y"
+#line 594 "src/parser/parser_bison.y"
                              { yylhs.value.as < std::unique_ptr<Stmt> > ().reset(at(new ContinueStmt(), yystack_[1].location)); }
 #line 2263 "src/parser/parser_bison.cpp"
     break;
 
   case 113: // statement: "'goto'" "an identifier" "';'"
-#line 591 "src/parser/parser_bison.y"
+#line 595 "src/parser/parser_bison.y"
                              { yylhs.value.as < std::unique_ptr<Stmt> > ().reset(at(new GotoStmt(yystack_[1].value.as < Token > ().lexeme), yystack_[2].location)); }
 #line 2269 "src/parser/parser_bison.cpp"
     break;
 
   case 114: // statement: "an identifier" "':'" statement
-#line 592 "src/parser/parser_bison.y"
+#line 596 "src/parser/parser_bison.y"
                              { yylhs.value.as < std::unique_ptr<Stmt> > ().reset(at(new LabelStmt(yystack_[2].value.as < Token > ().lexeme, std::move(yystack_[0].value.as < std::unique_ptr<Stmt> > ())), yystack_[2].location)); }
 #line 2275 "src/parser/parser_bison.cpp"
     break;
 
   case 115: // statement: switch_head switch_items "'}'"
-#line 593 "src/parser/parser_bison.y"
+#line 597 "src/parser/parser_bison.y"
                                       {
           yylhs.value.as < std::unique_ptr<Stmt> > ().reset(st.switches.back());
           st.switches.pop_back();
@@ -2284,7 +2284,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 116: // statement: switch_head switch_items error "'}'"
-#line 597 "src/parser/parser_bison.y"
+#line 601 "src/parser/parser_bison.y"
                                             {
           // Recovery inside a switch body stops at its '}', as in a block.
           yyerrok;
@@ -2295,19 +2295,19 @@ namespace minic { namespace bisonp {
     break;
 
   case 117: // statement: expression "';'"
-#line 603 "src/parser/parser_bison.y"
+#line 607 "src/parser/parser_bison.y"
                       { yylhs.value.as < std::unique_ptr<Stmt> > ().reset(at(new ExprStmt(std::move(yystack_[1].value.as < std::unique_ptr<Expr> > ())), yystack_[1].location)); }
 #line 2301 "src/parser/parser_bison.cpp"
     break;
 
   case 118: // statement: "';'"
-#line 604 "src/parser/parser_bison.y"
+#line 608 "src/parser/parser_bison.y"
                       { yylhs.value.as < std::unique_ptr<Stmt> > ().reset(at(new ExprStmt(nullptr), yystack_[0].location)); }
 #line 2307 "src/parser/parser_bison.cpp"
     break;
 
   case 119: // switch_head: "'switch'" "'('" expression "')'" "'{'"
-#line 608 "src/parser/parser_bison.y"
+#line 612 "src/parser/parser_bison.y"
                                              {
           auto* sw = new SwitchStmt();
           sw->line = yystack_[4].location.line; sw->col = yystack_[4].location.col;
@@ -2318,7 +2318,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 122: // switch_item: "'case'" conditional "':'"
-#line 622 "src/parser/parser_bison.y"
+#line 626 "src/parser/parser_bison.y"
                              {
           SwitchCase sc;
           sc.line = yystack_[2].value.as < Token > ().line; sc.col = yystack_[2].value.as < Token > ().col;
@@ -2329,7 +2329,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 123: // switch_item: "'default'" "':'"
-#line 628 "src/parser/parser_bison.y"
+#line 632 "src/parser/parser_bison.y"
                     {
           SwitchCase sc;
           sc.line = yystack_[1].value.as < Token > ().line; sc.col = yystack_[1].value.as < Token > ().col;
@@ -2340,7 +2340,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 124: // switch_item: block_item
-#line 634 "src/parser/parser_bison.y"
+#line 638 "src/parser/parser_bison.y"
                  {
           SwitchStmt* sw = st.switches.back();
           if (sw->cases.empty()) {
@@ -2354,37 +2354,37 @@ namespace minic { namespace bisonp {
     break;
 
   case 125: // expr_opt: %empty
-#line 646 "src/parser/parser_bison.y"
+#line 650 "src/parser/parser_bison.y"
                  { }
 #line 2360 "src/parser/parser_bison.cpp"
     break;
 
   case 126: // expr_opt: expression
-#line 647 "src/parser/parser_bison.y"
+#line 651 "src/parser/parser_bison.y"
                  { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2366 "src/parser/parser_bison.cpp"
     break;
 
   case 127: // expression: assignment
-#line 653 "src/parser/parser_bison.y"
+#line 657 "src/parser/parser_bison.y"
                  { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2372 "src/parser/parser_bison.cpp"
     break;
 
   case 128: // expression: expression "','" assignment
-#line 654 "src/parser/parser_bison.y"
+#line 658 "src/parser/parser_bison.y"
                                   { yylhs.value.as < std::unique_ptr<Expr> > ().reset(at(new CommaExpr(std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ())), yystack_[1].location)); }
 #line 2378 "src/parser/parser_bison.cpp"
     break;
 
   case 129: // assignment: conditional
-#line 658 "src/parser/parser_bison.y"
+#line 662 "src/parser/parser_bison.y"
                   { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2384 "src/parser/parser_bison.cpp"
     break;
 
   case 130: // assignment: conditional assign_op assignment
-#line 659 "src/parser/parser_bison.y"
+#line 663 "src/parser/parser_bison.y"
                                        {
           NodeKind k = yystack_[2].value.as < std::unique_ptr<Expr> > ()->kind;
           bool deref = k == NodeKind::UnaryExpr && static_cast<UnaryExpr&>(*yystack_[2].value.as < std::unique_ptr<Expr> > ()).op == UnOp::DEREF;
@@ -2397,79 +2397,79 @@ namespace minic { namespace bisonp {
     break;
 
   case 131: // assign_op: "'='"
-#line 670 "src/parser/parser_bison.y"
+#line 674 "src/parser/parser_bison.y"
                      { yylhs.value.as < AssignOp > () = AssignOp::ASSIGN; }
 #line 2403 "src/parser/parser_bison.cpp"
     break;
 
   case 132: // assign_op: "'+='"
-#line 671 "src/parser/parser_bison.y"
+#line 675 "src/parser/parser_bison.y"
                      { yylhs.value.as < AssignOp > () = AssignOp::PLUS_ASSIGN; }
 #line 2409 "src/parser/parser_bison.cpp"
     break;
 
   case 133: // assign_op: "'-='"
-#line 672 "src/parser/parser_bison.y"
+#line 676 "src/parser/parser_bison.y"
                      { yylhs.value.as < AssignOp > () = AssignOp::MINUS_ASSIGN; }
 #line 2415 "src/parser/parser_bison.cpp"
     break;
 
   case 134: // assign_op: "'*='"
-#line 673 "src/parser/parser_bison.y"
+#line 677 "src/parser/parser_bison.y"
                      { yylhs.value.as < AssignOp > () = AssignOp::STAR_ASSIGN; }
 #line 2421 "src/parser/parser_bison.cpp"
     break;
 
   case 135: // assign_op: "'/='"
-#line 674 "src/parser/parser_bison.y"
+#line 678 "src/parser/parser_bison.y"
                      { yylhs.value.as < AssignOp > () = AssignOp::SLASH_ASSIGN; }
 #line 2427 "src/parser/parser_bison.cpp"
     break;
 
   case 136: // assign_op: "'%='"
-#line 675 "src/parser/parser_bison.y"
+#line 679 "src/parser/parser_bison.y"
                      { yylhs.value.as < AssignOp > () = AssignOp::PERCENT_ASSIGN; }
 #line 2433 "src/parser/parser_bison.cpp"
     break;
 
   case 137: // assign_op: "'&='"
-#line 676 "src/parser/parser_bison.y"
+#line 680 "src/parser/parser_bison.y"
                      { yylhs.value.as < AssignOp > () = AssignOp::AND_ASSIGN; }
 #line 2439 "src/parser/parser_bison.cpp"
     break;
 
   case 138: // assign_op: "'|='"
-#line 677 "src/parser/parser_bison.y"
+#line 681 "src/parser/parser_bison.y"
                      { yylhs.value.as < AssignOp > () = AssignOp::OR_ASSIGN; }
 #line 2445 "src/parser/parser_bison.cpp"
     break;
 
   case 139: // assign_op: "'^='"
-#line 678 "src/parser/parser_bison.y"
+#line 682 "src/parser/parser_bison.y"
                      { yylhs.value.as < AssignOp > () = AssignOp::XOR_ASSIGN; }
 #line 2451 "src/parser/parser_bison.cpp"
     break;
 
   case 140: // assign_op: "'<<='"
-#line 679 "src/parser/parser_bison.y"
+#line 683 "src/parser/parser_bison.y"
                      { yylhs.value.as < AssignOp > () = AssignOp::SHL_ASSIGN; }
 #line 2457 "src/parser/parser_bison.cpp"
     break;
 
   case 141: // assign_op: "'>>='"
-#line 680 "src/parser/parser_bison.y"
+#line 684 "src/parser/parser_bison.y"
                      { yylhs.value.as < AssignOp > () = AssignOp::SHR_ASSIGN; }
 #line 2463 "src/parser/parser_bison.cpp"
     break;
 
   case 142: // conditional: logical_or
-#line 684 "src/parser/parser_bison.y"
+#line 688 "src/parser/parser_bison.y"
                  { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2469 "src/parser/parser_bison.cpp"
     break;
 
   case 143: // conditional: logical_or "'?'" expression "':'" conditional
-#line 685 "src/parser/parser_bison.y"
+#line 689 "src/parser/parser_bison.y"
                                                        {
           yylhs.value.as < std::unique_ptr<Expr> > ().reset(at(new CondExpr(std::move(yystack_[4].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ())), yystack_[3].location));
       }
@@ -2477,193 +2477,193 @@ namespace minic { namespace bisonp {
     break;
 
   case 144: // logical_or: logical_and
-#line 691 "src/parser/parser_bison.y"
+#line 695 "src/parser/parser_bison.y"
                   { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2483 "src/parser/parser_bison.cpp"
     break;
 
   case 145: // logical_or: logical_or "'||'" logical_and
-#line 692 "src/parser/parser_bison.y"
+#line 696 "src/parser/parser_bison.y"
                                   { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::LOGOR, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2489 "src/parser/parser_bison.cpp"
     break;
 
   case 146: // logical_and: bit_or
-#line 696 "src/parser/parser_bison.y"
+#line 700 "src/parser/parser_bison.y"
              { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2495 "src/parser/parser_bison.cpp"
     break;
 
   case 147: // logical_and: logical_and "'&&'" bit_or
-#line 697 "src/parser/parser_bison.y"
+#line 701 "src/parser/parser_bison.y"
                                 { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::LOGAND, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2501 "src/parser/parser_bison.cpp"
     break;
 
   case 148: // bit_or: bit_xor
-#line 701 "src/parser/parser_bison.y"
+#line 705 "src/parser/parser_bison.y"
               { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2507 "src/parser/parser_bison.cpp"
     break;
 
   case 149: // bit_or: bit_or "'|'" bit_xor
-#line 702 "src/parser/parser_bison.y"
+#line 706 "src/parser/parser_bison.y"
                            { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::BITOR, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2513 "src/parser/parser_bison.cpp"
     break;
 
   case 150: // bit_xor: bit_and
-#line 706 "src/parser/parser_bison.y"
+#line 710 "src/parser/parser_bison.y"
               { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2519 "src/parser/parser_bison.cpp"
     break;
 
   case 151: // bit_xor: bit_xor "'^'" bit_and
-#line 707 "src/parser/parser_bison.y"
+#line 711 "src/parser/parser_bison.y"
                              { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::BITXOR, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2525 "src/parser/parser_bison.cpp"
     break;
 
   case 152: // bit_and: equality
-#line 711 "src/parser/parser_bison.y"
+#line 715 "src/parser/parser_bison.y"
                { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2531 "src/parser/parser_bison.cpp"
     break;
 
   case 153: // bit_and: bit_and "'&'" equality
-#line 712 "src/parser/parser_bison.y"
+#line 716 "src/parser/parser_bison.y"
                               { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::BITAND, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2537 "src/parser/parser_bison.cpp"
     break;
 
   case 154: // equality: relational
-#line 716 "src/parser/parser_bison.y"
+#line 720 "src/parser/parser_bison.y"
                  { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2543 "src/parser/parser_bison.cpp"
     break;
 
   case 155: // equality: equality "'=='" relational
-#line 717 "src/parser/parser_bison.y"
+#line 721 "src/parser/parser_bison.y"
                              { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::EQ, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2549 "src/parser/parser_bison.cpp"
     break;
 
   case 156: // equality: equality "'!='" relational
-#line 718 "src/parser/parser_bison.y"
+#line 722 "src/parser/parser_bison.y"
                              { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::NE, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2555 "src/parser/parser_bison.cpp"
     break;
 
   case 157: // relational: shift
-#line 722 "src/parser/parser_bison.y"
+#line 726 "src/parser/parser_bison.y"
             { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2561 "src/parser/parser_bison.cpp"
     break;
 
   case 158: // relational: relational "'<'" shift
-#line 723 "src/parser/parser_bison.y"
+#line 727 "src/parser/parser_bison.y"
                           { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::LT, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2567 "src/parser/parser_bison.cpp"
     break;
 
   case 159: // relational: relational "'<='" shift
-#line 724 "src/parser/parser_bison.y"
+#line 728 "src/parser/parser_bison.y"
                           { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::LE, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2573 "src/parser/parser_bison.cpp"
     break;
 
   case 160: // relational: relational "'>'" shift
-#line 725 "src/parser/parser_bison.y"
+#line 729 "src/parser/parser_bison.y"
                           { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::GT, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2579 "src/parser/parser_bison.cpp"
     break;
 
   case 161: // relational: relational "'>='" shift
-#line 726 "src/parser/parser_bison.y"
+#line 730 "src/parser/parser_bison.y"
                           { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::GE, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2585 "src/parser/parser_bison.cpp"
     break;
 
   case 162: // shift: additive
-#line 730 "src/parser/parser_bison.y"
+#line 734 "src/parser/parser_bison.y"
                { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2591 "src/parser/parser_bison.cpp"
     break;
 
   case 163: // shift: shift "'<<'" additive
-#line 731 "src/parser/parser_bison.y"
+#line 735 "src/parser/parser_bison.y"
                          { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::SHL, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2597 "src/parser/parser_bison.cpp"
     break;
 
   case 164: // shift: shift "'>>'" additive
-#line 732 "src/parser/parser_bison.y"
+#line 736 "src/parser/parser_bison.y"
                          { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::SHR, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2603 "src/parser/parser_bison.cpp"
     break;
 
   case 165: // additive: multiplicative
-#line 736 "src/parser/parser_bison.y"
+#line 740 "src/parser/parser_bison.y"
                      { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2609 "src/parser/parser_bison.cpp"
     break;
 
   case 166: // additive: additive "'+'" multiplicative
-#line 737 "src/parser/parser_bison.y"
+#line 741 "src/parser/parser_bison.y"
                                     { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::ADD, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2615 "src/parser/parser_bison.cpp"
     break;
 
   case 167: // additive: additive "'-'" multiplicative
-#line 738 "src/parser/parser_bison.y"
+#line 742 "src/parser/parser_bison.y"
                                     { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::SUB, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2621 "src/parser/parser_bison.cpp"
     break;
 
   case 168: // multiplicative: cast
-#line 742 "src/parser/parser_bison.y"
+#line 746 "src/parser/parser_bison.y"
            { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2627 "src/parser/parser_bison.cpp"
     break;
 
   case 169: // multiplicative: multiplicative "'*'" cast
-#line 743 "src/parser/parser_bison.y"
+#line 747 "src/parser/parser_bison.y"
                                   { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::MUL, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2633 "src/parser/parser_bison.cpp"
     break;
 
   case 170: // multiplicative: multiplicative "'/'" cast
-#line 744 "src/parser/parser_bison.y"
+#line 748 "src/parser/parser_bison.y"
                                   { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::DIV, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2639 "src/parser/parser_bison.cpp"
     break;
 
   case 171: // multiplicative: multiplicative "'%'" cast
-#line 745 "src/parser/parser_bison.y"
+#line 749 "src/parser/parser_bison.y"
                                   { yylhs.value.as < std::unique_ptr<Expr> > () = binary(BinOp::MOD, std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2645 "src/parser/parser_bison.cpp"
     break;
 
   case 172: // cast: unary
-#line 751 "src/parser/parser_bison.y"
+#line 755 "src/parser/parser_bison.y"
             { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2651 "src/parser/parser_bison.cpp"
     break;
 
   case 173: // cast: "'('" type_name "')'" cast
-#line 752 "src/parser/parser_bison.y"
+#line 756 "src/parser/parser_bison.y"
                                    { yylhs.value.as < std::unique_ptr<Expr> > ().reset(at(new CastExpr(yystack_[2].value.as < TypeSpec > (), std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ())), yystack_[3].location)); }
 #line 2657 "src/parser/parser_bison.cpp"
     break;
 
   case 174: // unary: postfix
-#line 756 "src/parser/parser_bison.y"
+#line 760 "src/parser/parser_bison.y"
               { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2663 "src/parser/parser_bison.cpp"
     break;
 
   case 175: // unary: "'sizeof'" "'('" type_name dims "')'"
-#line 757 "src/parser/parser_bison.y"
+#line 761 "src/parser/parser_bison.y"
                                           {
           auto* sz = at(new SizeofExpr(), yystack_[4].location);
           sz->ofType = true;
@@ -2676,7 +2676,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 176: // unary: "'sizeof'" unary
-#line 765 "src/parser/parser_bison.y"
+#line 769 "src/parser/parser_bison.y"
                    {
           auto* sz = at(new SizeofExpr(), yystack_[1].location);
           sz->operand = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ());
@@ -2686,61 +2686,61 @@ namespace minic { namespace bisonp {
     break;
 
   case 177: // unary: "'&'" cast
-#line 770 "src/parser/parser_bison.y"
+#line 774 "src/parser/parser_bison.y"
                   { yylhs.value.as < std::unique_ptr<Expr> > () = unary(UnOp::ADDR,    std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2692 "src/parser/parser_bison.cpp"
     break;
 
   case 178: // unary: "'*'" cast
-#line 771 "src/parser/parser_bison.y"
+#line 775 "src/parser/parser_bison.y"
                   { yylhs.value.as < std::unique_ptr<Expr> > () = unary(UnOp::DEREF,   std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2698 "src/parser/parser_bison.cpp"
     break;
 
   case 179: // unary: "'!'" cast
-#line 772 "src/parser/parser_bison.y"
+#line 776 "src/parser/parser_bison.y"
                   { yylhs.value.as < std::unique_ptr<Expr> > () = unary(UnOp::NOT,     std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2704 "src/parser/parser_bison.cpp"
     break;
 
   case 180: // unary: "'~'" cast
-#line 773 "src/parser/parser_bison.y"
+#line 777 "src/parser/parser_bison.y"
                   { yylhs.value.as < std::unique_ptr<Expr> > () = unary(UnOp::BITNOT,  std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2710 "src/parser/parser_bison.cpp"
     break;
 
   case 181: // unary: "'-'" cast
-#line 774 "src/parser/parser_bison.y"
+#line 778 "src/parser/parser_bison.y"
                   { yylhs.value.as < std::unique_ptr<Expr> > () = unary(UnOp::NEG,     std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2716 "src/parser/parser_bison.cpp"
     break;
 
   case 182: // unary: "'+'" cast
-#line 775 "src/parser/parser_bison.y"
+#line 779 "src/parser/parser_bison.y"
                   { yylhs.value.as < std::unique_ptr<Expr> > () = unary(UnOp::POS,     std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2722 "src/parser/parser_bison.cpp"
     break;
 
   case 183: // unary: "'++'" cast
-#line 776 "src/parser/parser_bison.y"
+#line 780 "src/parser/parser_bison.y"
                   { yylhs.value.as < std::unique_ptr<Expr> > () = unary(UnOp::PRE_INC, std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2728 "src/parser/parser_bison.cpp"
     break;
 
   case 184: // unary: "'--'" cast
-#line 777 "src/parser/parser_bison.y"
+#line 781 "src/parser/parser_bison.y"
                   { yylhs.value.as < std::unique_ptr<Expr> > () = unary(UnOp::PRE_DEC, std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()), yystack_[1].location); }
 #line 2734 "src/parser/parser_bison.cpp"
     break;
 
   case 185: // postfix: primary
-#line 782 "src/parser/parser_bison.y"
+#line 786 "src/parser/parser_bison.y"
               { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ()); }
 #line 2740 "src/parser/parser_bison.cpp"
     break;
 
   case 186: // postfix: postfix "'['" expression "']'"
-#line 783 "src/parser/parser_bison.y"
+#line 787 "src/parser/parser_bison.y"
                                            {
           Expr& base = *yystack_[3].value.as < std::unique_ptr<Expr> > ();
           yylhs.value.as < std::unique_ptr<Expr> > ().reset(at(new IndexExpr(std::move(yystack_[3].value.as < std::unique_ptr<Expr> > ()), std::move(yystack_[1].value.as < std::unique_ptr<Expr> > ())), base));
@@ -2749,7 +2749,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 187: // postfix: postfix "'('" "')'"
-#line 787 "src/parser/parser_bison.y"
+#line 791 "src/parser/parser_bison.y"
                             {
           std::string callee;
           if (yystack_[2].value.as < std::unique_ptr<Expr> > ()->kind == NodeKind::IdentExpr) callee = static_cast<IdentExpr&>(*yystack_[2].value.as < std::unique_ptr<Expr> > ()).name;
@@ -2760,7 +2760,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 188: // postfix: postfix "'('" args "')'"
-#line 793 "src/parser/parser_bison.y"
+#line 797 "src/parser/parser_bison.y"
                                  {
           std::string callee;
           if (yystack_[3].value.as < std::unique_ptr<Expr> > ()->kind == NodeKind::IdentExpr) callee = static_cast<IdentExpr&>(*yystack_[3].value.as < std::unique_ptr<Expr> > ()).name;
@@ -2773,7 +2773,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 189: // postfix: postfix "'.'" "an identifier"
-#line 801 "src/parser/parser_bison.y"
+#line 805 "src/parser/parser_bison.y"
                         {
           Expr& base = *yystack_[2].value.as < std::unique_ptr<Expr> > ();
           yylhs.value.as < std::unique_ptr<Expr> > ().reset(at(new MemberExpr(std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), yystack_[0].value.as < Token > ().lexeme, false), base));
@@ -2782,7 +2782,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 190: // postfix: postfix "'->'" "an identifier"
-#line 805 "src/parser/parser_bison.y"
+#line 809 "src/parser/parser_bison.y"
                           {
           Expr& base = *yystack_[2].value.as < std::unique_ptr<Expr> > ();
           yylhs.value.as < std::unique_ptr<Expr> > ().reset(at(new MemberExpr(std::move(yystack_[2].value.as < std::unique_ptr<Expr> > ()), yystack_[0].value.as < Token > ().lexeme, true), base));
@@ -2791,7 +2791,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 191: // postfix: postfix "'++'"
-#line 809 "src/parser/parser_bison.y"
+#line 813 "src/parser/parser_bison.y"
                   {
           Expr& base = *yystack_[1].value.as < std::unique_ptr<Expr> > ();
           yylhs.value.as < std::unique_ptr<Expr> > ().reset(at(new UnaryExpr(UnOp::POST_INC, std::move(yystack_[1].value.as < std::unique_ptr<Expr> > ())), base));
@@ -2800,7 +2800,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 192: // postfix: postfix "'--'"
-#line 813 "src/parser/parser_bison.y"
+#line 817 "src/parser/parser_bison.y"
                   {
           Expr& base = *yystack_[1].value.as < std::unique_ptr<Expr> > ();
           yylhs.value.as < std::unique_ptr<Expr> > ().reset(at(new UnaryExpr(UnOp::POST_DEC, std::move(yystack_[1].value.as < std::unique_ptr<Expr> > ())), base));
@@ -2809,19 +2809,19 @@ namespace minic { namespace bisonp {
     break;
 
   case 193: // args: assignment
-#line 820 "src/parser/parser_bison.y"
+#line 824 "src/parser/parser_bison.y"
                             { yylhs.value.as < std::vector<std::unique_ptr<Expr>> > ().push_back(std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ())); }
 #line 2815 "src/parser/parser_bison.cpp"
     break;
 
   case 194: // args: args "','" assignment
-#line 821 "src/parser/parser_bison.y"
+#line 825 "src/parser/parser_bison.y"
                             { yylhs.value.as < std::vector<std::unique_ptr<Expr>> > () = std::move(yystack_[2].value.as < std::vector<std::unique_ptr<Expr>> > ()); yylhs.value.as < std::vector<std::unique_ptr<Expr>> > ().push_back(std::move(yystack_[0].value.as < std::unique_ptr<Expr> > ())); }
 #line 2821 "src/parser/parser_bison.cpp"
     break;
 
   case 195: // primary: "an identifier"
-#line 825 "src/parser/parser_bison.y"
+#line 829 "src/parser/parser_bison.y"
             {
           auto ec = st.ctx.enumConsts.find(yystack_[0].value.as < Token > ().lexeme);
           if (ec != st.ctx.enumConsts.end()) yylhs.value.as < std::unique_ptr<Expr> > ().reset(at(new IntLit(ec->second), yystack_[0].location));
@@ -2831,7 +2831,7 @@ namespace minic { namespace bisonp {
     break;
 
   case 196: // primary: "an integer"
-#line 830 "src/parser/parser_bison.y"
+#line 834 "src/parser/parser_bison.y"
               {
           // stoull, not stoll: an unsigned literal may exceed LLONG_MAX.
           auto* e = at(new IntLit(static_cast<long long>(std::stoull(yystack_[0].value.as < Token > ().lexeme))), yystack_[0].location);
@@ -2845,25 +2845,25 @@ namespace minic { namespace bisonp {
     break;
 
   case 197: // primary: "a number"
-#line 839 "src/parser/parser_bison.y"
+#line 843 "src/parser/parser_bison.y"
                  { yylhs.value.as < std::unique_ptr<Expr> > ().reset(at(new FloatLit(std::stod(yystack_[0].value.as < Token > ().lexeme)), yystack_[0].location)); }
 #line 2851 "src/parser/parser_bison.cpp"
     break;
 
   case 198: // primary: "a character"
-#line 840 "src/parser/parser_bison.y"
+#line 844 "src/parser/parser_bison.y"
                  { yylhs.value.as < std::unique_ptr<Expr> > ().reset(at(new CharLit(decodeChar(yystack_[0].value.as < Token > ().lexeme)), yystack_[0].location)); }
 #line 2857 "src/parser/parser_bison.cpp"
     break;
 
   case 199: // primary: "a string"
-#line 841 "src/parser/parser_bison.y"
+#line 845 "src/parser/parser_bison.y"
                  { yylhs.value.as < std::unique_ptr<Expr> > ().reset(at(new StringLit(yystack_[0].value.as < Token > ().lexeme), yystack_[0].location)); }
 #line 2863 "src/parser/parser_bison.cpp"
     break;
 
   case 200: // primary: "'('" expression "')'"
-#line 842 "src/parser/parser_bison.y"
+#line 846 "src/parser/parser_bison.y"
                                { yylhs.value.as < std::unique_ptr<Expr> > () = std::move(yystack_[1].value.as < std::unique_ptr<Expr> > ()); }
 #line 2869 "src/parser/parser_bison.cpp"
     break;
@@ -3512,27 +3512,27 @@ namespace minic { namespace bisonp {
   const short
   Parser::yyrline_[] =
   {
-       0,   194,   194,   195,   199,   200,   201,   205,   225,   230,
-     231,   240,   246,   247,   256,   265,   266,   270,   271,   272,
-     273,   274,   275,   276,   277,   282,   283,   284,   285,   286,
-     287,   288,   292,   298,   298,   305,   305,   315,   316,   320,
-     321,   325,   334,   335,   335,   336,   336,   340,   341,   342,
-     346,   347,   351,   352,   358,   362,   363,   367,   377,   378,
-     382,   383,   384,   392,   393,   394,   398,   402,   403,   407,
-     408,   418,   419,   423,   423,   435,   436,   455,   456,   464,
-     465,   466,   470,   471,   477,   478,   479,   483,   484,   488,
-     494,   500,   512,   517,   525,   534,   535,   542,   543,   544,
-     545,   546,   550,   564,   565,   568,   571,   574,   577,   580,
-     588,   589,   590,   591,   592,   593,   597,   603,   604,   608,
-     617,   618,   622,   628,   634,   646,   647,   653,   654,   658,
-     659,   670,   671,   672,   673,   674,   675,   676,   677,   678,
-     679,   680,   684,   685,   691,   692,   696,   697,   701,   702,
-     706,   707,   711,   712,   716,   717,   718,   722,   723,   724,
-     725,   726,   730,   731,   732,   736,   737,   738,   742,   743,
-     744,   745,   751,   752,   756,   757,   765,   770,   771,   772,
-     773,   774,   775,   776,   777,   782,   783,   787,   793,   801,
-     805,   809,   813,   820,   821,   825,   830,   839,   840,   841,
-     842
+       0,   198,   198,   199,   203,   204,   205,   209,   229,   234,
+     235,   244,   250,   251,   260,   269,   270,   274,   275,   276,
+     277,   278,   279,   280,   281,   286,   287,   288,   289,   290,
+     291,   292,   296,   302,   302,   309,   309,   319,   320,   324,
+     325,   329,   338,   339,   339,   340,   340,   344,   345,   346,
+     350,   351,   355,   356,   362,   366,   367,   371,   381,   382,
+     386,   387,   388,   396,   397,   398,   402,   406,   407,   411,
+     412,   422,   423,   427,   427,   439,   440,   459,   460,   468,
+     469,   470,   474,   475,   481,   482,   483,   487,   488,   492,
+     498,   504,   516,   521,   529,   538,   539,   546,   547,   548,
+     549,   550,   554,   568,   569,   572,   575,   578,   581,   584,
+     592,   593,   594,   595,   596,   597,   601,   607,   608,   612,
+     621,   622,   626,   632,   638,   650,   651,   657,   658,   662,
+     663,   674,   675,   676,   677,   678,   679,   680,   681,   682,
+     683,   684,   688,   689,   695,   696,   700,   701,   705,   706,
+     710,   711,   715,   716,   720,   721,   722,   726,   727,   728,
+     729,   730,   734,   735,   736,   740,   741,   742,   746,   747,
+     748,   749,   755,   756,   760,   761,   769,   774,   775,   776,
+     777,   778,   779,   780,   781,   786,   787,   791,   797,   805,
+     809,   813,   817,   824,   825,   829,   834,   843,   844,   845,
+     846
   };
 
   void
@@ -3567,7 +3567,7 @@ namespace minic { namespace bisonp {
 } } // minic::bisonp
 #line 3569 "src/parser/parser_bison.cpp"
 
-#line 845 "src/parser/parser_bison.y"
+#line 849 "src/parser/parser_bison.y"
 
 
 namespace minic { namespace bisonp {
@@ -3636,7 +3636,8 @@ Parser::token_kind_type kindOf(Tok t) {
 
 // The token feed, with the typedef-name feedback described at the top.
 Parser::symbol_type yylex(State& st) {
-    const Token& t = st.toks[st.next < st.toks.size() ? st.next : st.toks.size() - 1];
+    size_t index = st.next < st.toks.size() ? st.next : st.toks.size() - 1;
+    const Token& t = st.toks[index];
     if (st.next < st.toks.size() - 1) ++st.next;
     st.last = t;
     Pos p{t.line, t.col};
@@ -3659,13 +3660,17 @@ Parser::symbol_type yylex(State& st) {
                 st.quietNext = true;
                 st.tooDeep = true;
             }
+            st.retagged.push_back({index, 2});
             return Parser::symbol_type(Parser::token::LEXERROR, t, p);
         }
         ++st.open;
     } else if ((kind == Tok::RPAREN || kind == Tok::RBRACKET) && st.open > 0) {
         --st.open;
     }
-    if (typedefName) return Parser::symbol_type(Parser::token::TYPEDEF_NAME, t, p);
+    if (typedefName) {
+        st.retagged.push_back({index, 1});
+        return Parser::symbol_type(Parser::token::TYPEDEF_NAME, t, p);
+    }
     if (kind == Tok::END_OF_FILE) return Parser::make_YYEOF(p);
     return Parser::symbol_type(kindOf(kind), t, p);
 }

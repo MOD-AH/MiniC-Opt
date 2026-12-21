@@ -4,6 +4,7 @@ Cppify/.build/
 Cppify/.swiftpm/
 MiniCCore/build/
 Cppify/Resources/minic-trace
+Cppify/Resources/libminicrt.a
 # Intermediate images — regenerate with branding/make-assets.swift
 branding/out/
 .DS_Store

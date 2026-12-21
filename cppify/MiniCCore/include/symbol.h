@@ -31,12 +31,26 @@ struct Symbol {
     bool*       addrFlag = nullptr;
 };
 
+// Explorer stage 4's view (--dump-scopes, the app's Scopes tab): every scope
+// as it was entered, what it was for, and what it declared, kept after the
+// scope is popped. Lookups never read it, so it cannot change what Sema decides.
+struct ScopeRecord {
+    int parent = -1;               // index into SymbolTable::records(); -1 for the global scope
+    std::string what;              // "global", "function main", "block", "switch"
+    int line = 0;
+    std::vector<Symbol> symbols;   // in declaration order
+};
+
 class SymbolTable {
 public:
-    SymbolTable() { enterScope(); }   // the outermost (global) scope
+    SymbolTable() { enterScope("global"); }   // the outermost (global) scope
 
-    void enterScope() { scopes_.emplace_back(); }
-    void exitScope()  { scopes_.pop_back(); }
+    void enterScope(std::string what = "block", int line = 0) {
+        scopes_.emplace_back();
+        records_.push_back({open_.empty() ? -1 : open_.back(), std::move(what), line, {}});
+        open_.push_back(static_cast<int>(records_.size()) - 1);
+    }
+    void exitScope()  { scopes_.pop_back(); open_.pop_back(); }
     int  currentLevel() const { return static_cast<int>(scopes_.size()) - 1; }
 
     // Declares `sym` in the innermost scope. False (no insertion) means the
@@ -47,9 +61,18 @@ public:
         auto& innermost = scopes_.back();
         if (innermost.count(sym.name)) return false;
         sym.scopeLevel = currentLevel();
+        records_[static_cast<size_t>(open_.back())].symbols.push_back(sym);
         innermost.emplace(sym.name, std::move(sym));
         return true;
     }
+
+    // Records a symbol that lives in another table (a function signature)
+    // in the current scope's record, without declaring it here.
+    void note(Symbol sym) {
+        sym.scopeLevel = currentLevel();
+        records_[static_cast<size_t>(open_.back())].symbols.push_back(std::move(sym));
+    }
+    const std::vector<ScopeRecord>& records() const { return records_; }
 
     // Innermost-outward lookup. Null if not declared in any enclosing scope.
     Symbol* lookup(const std::string& name) {
@@ -70,6 +93,8 @@ public:
 private:
     std::vector<std::unordered_map<std::string, Symbol>> scopes_;
     int offsetCounter_ = 0;
+    std::vector<ScopeRecord> records_;
+    std::vector<int> open_;   // records_ index of each scope in scopes_
 };
 
 } // namespace minic

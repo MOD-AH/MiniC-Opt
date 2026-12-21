@@ -27,8 +27,11 @@ struct ComparisonCard: View {
                         .font(.system(size: 9, weight: .semibold)).tracking(0.8)
                         .foregroundStyle(Palette.textDim)
 
-                    row("MiniC-Opt, no optimization", "\(m.staticBefore)", Palette.textSecondary)
-                    row("MiniC-Opt, P1–P9", "\(m.staticAfter)", Palette.insertGreen, bold: true)
+                    row("MiniC-Opt IR quads, unoptimized", "\(m.staticBefore)", Palette.textSecondary)
+                    row("MiniC-Opt IR quads, optimized", "\(m.staticAfter)", Palette.textSecondary)
+                    if let n = nativeInstructions {
+                        row("MiniC-Opt native ARM64, program code", "\(n)", Palette.insertGreen, bold: true)
+                    }
                     if let c = model.clang {
                         row("clang -O0", "\(c.o0Instructions)", Palette.textSecondary)
                         row("clang -O2", "\(c.o2Instructions)", Palette.changeAmber, bold: true)
@@ -45,6 +48,8 @@ struct ComparisonCard: View {
 
             if let c = model.clang {
                 verdict(clang: c)
+            } else if let why = model.clangUnavailable {
+                block("COMPARISON UNAVAILABLE: NO TOOLCHAIN", why, tint: Palette.textDim)
             } else {
                 block("COMPARISON UNAVAILABLE",
                       "clang could not compile this program as standalone C, so there is "
@@ -55,11 +60,12 @@ struct ComparisonCard: View {
             }
 
             block("WHAT A PRODUCTION COMPILER DOES THAT THIS ONE DOES NOT",
-                  "Register allocation, instruction selection and scheduling, function "
-                + "inlining, loop unrolling, vectorization, interprocedural and alias "
-                + "analysis, profile-guided optimization, and emitting real machine code. "
-                + "MiniC-Opt stops at slot-addressed pseudo-assembly and executes through "
-                + "an interpreter — there is no native code generator here at all.",
+                  "Graph-colouring register allocation with live-range splitting, instruction "
+                + "scheduling, function inlining, loop unrolling, vectorization, "
+                + "interprocedural and alias analysis, and profile-guided optimization. "
+                + "MiniC-Opt does emit real ARM64 code (Views → Assembly), with linear-scan "
+                + "register allocation, but every pointer is an index into one arena and "
+                + "library calls such as printf go through the interpreter's own versions.",
                   tint: Palette.errorRed)
 
             block("WHAT THIS ONE DOES THAT CLANG DOES NOT",
@@ -79,9 +85,20 @@ struct ComparisonCard: View {
         }
     }
 
+    /// ARM64 instructions, counted by the same rule as clang's output, so the
+    /// two numbers compare (IR quads are a different unit). `_minic_entry`, the
+    /// runtime's start-up glue, is left out, as clang's count leaves out its C
+    /// start-up code; the back end emits it after every function and before
+    /// the data, so everything before it is the program.
+    private var nativeInstructions: Int? {
+        guard let text = model.result?.arm64 else { return nil }
+        let program = text.components(separatedBy: "\n.globl _minic_entry\n").first ?? text
+        return CompilerService.instructionCount(program)
+    }
+
     @ViewBuilder
     private func verdict(clang c: ClangComparison) -> some View {
-        let ours = model.result?.metrics?.staticAfter ?? 0
+        let ours = nativeInstructions ?? model.result?.metrics?.staticAfter ?? 0
         let clangWins = c.o2Instructions < ours
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {

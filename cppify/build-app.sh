@@ -20,8 +20,21 @@ c++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iinclude \
     $(find src -name '*.cpp' | sort) -o build/minic-trace
 echo "    build/minic-trace ready"
 
-echo "==> Staging the compiler as an app resource"
+# The runtime native executables link with (roadmap 9.2): the app's Compare
+# and Benchmark views build the program natively. runtime/ is kept out of the
+# glob above on purpose: it has its own main().
+echo "==> Building libminicrt.a (the native runtime)"
+mkdir -p build/rt
+for s in runtime/minic_rt.cpp src/interp/interp.cpp src/ir/quad.cpp; do
+  c++ -std=c++17 -O2 -Iinclude -c "$s" -o "build/rt/$(basename "$s" .cpp).o"
+done
+rm -f build/libminicrt.a
+ar rcs build/libminicrt.a build/rt/*.o
+echo "    build/libminicrt.a ready"
+
+echo "==> Staging the compiler and its runtime as app resources"
 cp "$ROOT/MiniCCore/build/minic-trace" "$ROOT/Cppify/Resources/minic-trace"
+cp "$ROOT/MiniCCore/build/libminicrt.a" "$ROOT/Cppify/Resources/libminicrt.a"
 
 echo "==> Building the Swift app ($CONFIG)"
 cd "$ROOT/Cppify"
@@ -51,8 +64,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key>              <string>Cppify</string>
     <key>CFBundleDisplayName</key>       <string>Cppify</string>
     <key>CFBundleIdentifier</key>        <string>local.minicopt.cppify</string>
-    <key>CFBundleVersion</key>           <string>1.0</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key>           <string>1.1</string>
+    <key>CFBundleShortVersionString</key><string>1.1</string>
     <key>CFBundlePackageType</key>       <string>APPL</string>
     <key>CFBundleExecutable</key>        <string>Cppify</string>
     <key>CFBundleIconFile</key>          <string>AppIcon</string>

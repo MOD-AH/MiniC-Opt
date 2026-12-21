@@ -63,7 +63,7 @@ hdr "Differential-execution gate — each pass enabled alone, and each preset (I
 # Each run also verifies the IR before and after every pass: a malformed
 # result fails here even when the program happens to print the right thing.
 export MINIC_VERIFY=1
-for passname in $(echo "$ALL_PASSES,ssa,sccp,gvn,licm-ssa,ssa-dce" | tr ',' ' ') \
+for passname in $(echo "$ALL_PASSES,ssa,sccp,gvn,licm-ssa,ssa-dce,dse" | tr ',' ' ') \
                 preset:balanced preset:optimized; do
   flag="--opt=$passname"
   case "$passname" in preset:*) flag="--preset=${passname#preset:}" ;; esac

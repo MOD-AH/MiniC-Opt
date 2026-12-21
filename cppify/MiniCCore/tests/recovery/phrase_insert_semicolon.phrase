@@ -1,0 +1,1 @@
+tests/recovery/phrase_insert_semicolon.c:5:5: error: expected ';' but found 'printf'; inserted ';'

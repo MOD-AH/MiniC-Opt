@@ -25,6 +25,8 @@ struct CodeEditor: NSViewRepresentable {
     @Binding var text: String
     var errorLines: Set<Int>
     var highlightedLine: Int?
+    /// The 1-based line holding the cursor, for Views → Assembly (roadmap 11.5).
+    var onCursorLine: (Int) -> Void = { _ in }
 
     static let lineHeight: CGFloat = 17
     static let gutterWidth: CGFloat = 50
@@ -51,6 +53,9 @@ struct CodeEditor: NSViewRepresentable {
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.allowsUndo = true
+        // Edit → Find (roadmap 12.1): AppKit's find bar, with replace.
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
         textView.font = .monospacedSystemFont(ofSize: Self.fontSize, weight: .regular)
         // An AppKit view embedded in SwiftUI does not inherit preferredColorScheme,
         // so labelColor would resolve light-mode black on this dark background and
@@ -126,6 +131,26 @@ struct CodeEditor: NSViewRepresentable {
         private var pending: DispatchWorkItem?
 
         init(_ parent: CodeEditor) { self.parent = parent }
+
+        private var lastCursorLine = 0
+
+        /// Reported on the next run-loop turn, and only when the line changes:
+        /// AppKit also moves the selection while SwiftUI is updating this
+        /// view, and writing model state then would feed straight back into
+        /// the update.
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let textView = notification.object as? NSTextView else { return }
+            let ns = textView.string as NSString
+            let loc = min(textView.selectedRange().location, ns.length)
+            var line = 1
+            ns.enumerateSubstrings(in: NSRange(location: 0, length: loc), options: [.byComposedCharacterSequences]) { s, _, _, _ in
+                if s == "\n" { line += 1 }
+            }
+            guard line != lastCursorLine else { return }
+            lastCursorLine = line
+            let report = parent.onCursorLine
+            DispatchQueue.main.async { report(line) }
+        }
 
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
@@ -215,6 +240,7 @@ struct CodeEditor: NSViewRepresentable {
 final class EditorContainer: NSView {
     let scroll: NSScrollView
     let gutter: GutterView
+    private var findBarObservation: NSKeyValueObservation?
 
     init(scroll: NSScrollView, textView: NSTextView) {
         self.scroll = scroll
@@ -223,13 +249,17 @@ final class EditorContainer: NSView {
         addSubview(gutter)
         addSubview(scroll)
 
-        // The gutter has no way to know the text scrolled unless told.
+        // The gutter has no way to know the text scrolled unless told, nor
+        // that the find bar opened and moved the text down.
         scroll.contentView.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(
-            forName: NSView.boundsDidChangeNotification,
-            object: scroll.contentView, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.gutter.needsDisplay = true }
+        scroll.contentView.postsFrameChangedNotifications = true
+        for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: scroll.contentView, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.gutter.needsDisplay = true }
+            }
+        }
+        findBarObservation = scroll.observe(\.isFindBarVisible) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.gutter.needsDisplay = true }
         }
     }
 
@@ -269,13 +299,24 @@ final class GutterView: NSView {
 
         guard let scroll, let textView else { return }
         let h = CodeEditor.lineHeight
-        let top = CodeEditor.inset.height
+        // Where the text area starts: below the find bar while it is open. It
+        // either shrinks the clip view or (macOS 26) overlays the text and
+        // insets it; either way nothing is drawn beside the bar.
+        // Positions follow the clip view's frame (the scroll offset already
+        // includes any inset); the clip also hides lines under an overlaid bar.
+        let frameTop = max(0, convert(scroll.contentView.frame, from: scroll).minY)
+        var clipTop = max(frameTop, scroll.contentView.contentInsets.top)
+        if scroll.isFindBarVisible, let bar = scroll.findBarView {   // a bar floating over the text
+            clipTop = max(clipTop, convert(bar.frame, from: scroll).maxY)
+        }
+        let top = frameTop + CodeEditor.inset.height
         let offset = scroll.contentView.bounds.origin.y
         let total = textView.string.utf8.reduce(1) { $0 + ($1 == 10 ? 1 : 0) }
 
-        let first = max(1, Int(floor((offset - top) / h)) + 1)
+        let first = max(1, Int(floor((offset - CodeEditor.inset.height) / h)) + 1)
         let last = min(total, Int(ceil((offset + bounds.height - top) / h)) + 1)
         guard first <= last else { return }
+        NSRect(x: 0, y: clipTop, width: bounds.width - 1, height: bounds.height - clipTop).clip()
 
         let font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
         for line in first...last {

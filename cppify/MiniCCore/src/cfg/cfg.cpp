@@ -95,10 +95,70 @@ CFG::CFG(const IRFunction& fn) : fnName_(fn.name) {
 // the end of ir.h / the plan: dominance is naturally expressed as
 // Dom[n] = {n} ∪ (∩ Dom[p] for p in preds(n)), which doesn't fit the
 // gen/kill shape solve() is built around, so it gets its own direct loop.
+// Cooper, Harvey and Kennedy, "A Simple, Fast Dominance Algorithm" (2001):
+// immediate dominators by walking two fingers up the partial dominator tree
+// in postorder numbers, iterating in reverse postorder. Unreachable blocks
+// get every block, exactly as the iterative method leaves them.
+static std::vector<std::set<int>> dominatorsCHK(const std::vector<BasicBlock>& blocks, int entry) {
+    size_t n = blocks.size();
+    std::vector<int> post(n, -1), order;   // postorder number; nodes in postorder
+    std::vector<std::pair<int, size_t>> stack{{entry, 0}};
+    std::vector<bool> seen(n, false);
+    seen[static_cast<size_t>(entry)] = true;
+    while (!stack.empty()) {
+        auto& [v, next] = stack.back();
+        const auto& succs = blocks[static_cast<size_t>(v)].succs;
+        if (next < succs.size()) {
+            int s = succs[next++];
+            if (!seen[static_cast<size_t>(s)]) { seen[static_cast<size_t>(s)] = true; stack.push_back({s, 0}); }
+        } else {
+            post[static_cast<size_t>(v)] = static_cast<int>(order.size());
+            order.push_back(v);
+            stack.pop_back();
+        }
+    }
+    std::vector<int> idom(n, -1);
+    idom[static_cast<size_t>(entry)] = entry;
+    auto intersect = [&](int a, int b) {
+        while (a != b) {
+            while (post[static_cast<size_t>(a)] < post[static_cast<size_t>(b)]) a = idom[static_cast<size_t>(a)];
+            while (post[static_cast<size_t>(b)] < post[static_cast<size_t>(a)]) b = idom[static_cast<size_t>(b)];
+        }
+        return a;
+    };
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        ++analysisStats().domRounds;
+        for (auto it = order.rbegin(); it != order.rend(); ++it) {
+            int b = *it;
+            if (b == entry) continue;
+            int nd = -1;
+            for (int p : blocks[static_cast<size_t>(b)].preds) {
+                if (post[static_cast<size_t>(p)] < 0 || idom[static_cast<size_t>(p)] < 0) continue;   // unreachable or not yet seen
+                nd = nd < 0 ? p : intersect(p, nd);
+            }
+            if (nd != idom[static_cast<size_t>(b)]) { idom[static_cast<size_t>(b)] = nd; changed = true; }
+        }
+    }
+    std::set<int> all;
+    for (size_t i = 0; i < n; ++i) all.insert(static_cast<int>(i));
+    std::vector<std::set<int>> dom(n);
+    for (size_t i = 0; i < n; ++i) {
+        if (post[i] < 0) { dom[i] = all; continue; }
+        for (int v = static_cast<int>(i);; v = idom[static_cast<size_t>(v)]) {
+            dom[i].insert(v);
+            if (v == entry) break;
+        }
+    }
+    return dom;
+}
+
 std::vector<std::set<int>> CFG::computeDominators() const {
     size_t n = blocks_.size();
     std::vector<std::set<int>> dom(n);
     if (n == 0) return dom;
+    if (std::string(dominatorMethodName()) == "chk") return dominatorsCHK(blocks_, entry_);
 
     std::set<int> allNodes;
     for (size_t i = 0; i < n; ++i) allNodes.insert(static_cast<int>(i));
@@ -108,6 +168,7 @@ std::vector<std::set<int>> CFG::computeDominators() const {
     bool changed = true;
     while (changed) {
         changed = false;
+        ++analysisStats().domRounds;
         for (size_t i = 0; i < n; ++i) {
             if (static_cast<int>(i) == entry_) continue;
             const auto& preds = blocks_[i].preds;

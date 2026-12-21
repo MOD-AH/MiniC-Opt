@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <unordered_set>
 
 namespace minic {
 
@@ -89,6 +90,11 @@ struct Quad {
     std::string toString() const;   // src/ir/quad.cpp
 };
 
+// The text quads print for an operand and for an operator ("+", "<", "-"
+// for negation, "(int)"), for other printers of the same IR (ir_views.cpp).
+std::string operandText(const Operand& o);
+std::string opText(Op op);
+
 // A whole function's linear instruction list, prior to CFG construction.
 struct IRFunction {
     std::string       name;
@@ -96,6 +102,14 @@ struct IRFunction {
     std::vector<Quad> code;
     int               tempCounter  = 0;
     int               labelCounter = 0;
+
+    // Value kinds for the native back end (roadmap 6.x). Operands carry no
+    // type and the interpreter decides float-vs-int from each runtime Value,
+    // but a CPU keeps floats in different registers, so IRGen records which
+    // of this function's names hold a double or a pointer. Names a pass
+    // creates later are not listed; the back end infers those (backend/kinds).
+    std::unordered_set<std::string> floatNames, ptrNames;
+    bool returnsFloat = false;
 
     Operand newTemp();
     Operand newLabel();
@@ -113,6 +127,8 @@ struct IRProgram {
     // suite; it exists so the front end doesn't silently mishandle a
     // grammar-legal program.
     std::vector<Quad> globalInit;
+    // As IRFunction::floatNames/ptrNames, for globals and globalInit temps.
+    std::unordered_set<std::string> floatGlobals, ptrGlobals;
 };
 
 } // namespace minic

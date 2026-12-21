@@ -63,6 +63,10 @@ std::unique_ptr<Pass> makeLoopInvariantCodeMotionPass();
 // a goto to the physically next block.
 std::unique_ptr<Pass> makePeepholePass();
 
+// Roadmap 13.5 (not in any preset): a store to a[i] that a later store in the
+// same block overwrites, with no indexed load, call or block copy between.
+std::unique_ptr<Pass> makeDeadStoreEliminationPass();
+
 // Adds P1-P9 to `pm` in report order (fold, constprop, copyprop, cse,
 // dce, unreachable, strength, licm, peephole) — the order passes are
 // added in does not fix the order they run in relative to each other's

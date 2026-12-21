@@ -1,0 +1,1 @@
+tests/recovery/prod_for_commas.c:6:27: error: the parts of a for header are separated by ';', not ','

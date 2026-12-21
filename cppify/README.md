@@ -106,11 +106,12 @@ The new IR verifier and fuzzing against clang (`scripts/fuzz.py`) found five mis
 
 ## Execution engines and front ends
 
-The same program can run on three engines:
+The same program can run on four engines:
 
 - **`--run`:** the quad interpreter.
 - **`--run-vm`:** a register bytecode VM compiled from the IR, 3.4–5.0× faster than the quad interpreter on `bench/programs`.
 - **`--run-ast`:** a reference interpreter that walks the typed AST with no IR at all. It catches IRGen bugs that unoptimized-vs-optimized comparison cannot: both of those runs start from the same IR.
+- **`--run-native`:** a real Apple arm64 executable, built by the native back end and linked with `libminicrt.a`. The back end does instruction selection and linear-scan register allocation (roadmap Phases 6–8). It needs the Xcode command-line tools. In the app, Views → Compare runs it alongside the interpreters, and Views → Assembly shows its code.
 
 The front end also has two implementations of each stage:
 
@@ -118,6 +119,26 @@ The front end also has two implementations of each stage:
 - **Parser:** the hand-written recursive-descent parser, still the default, and a Bison IELR(1) parser.
 
 Both pairs are checked token for token and AST for AST on every run. See [`MiniCCore/docs/front-ends.md`](MiniCCore/docs/front-ends.md).
+
+## The Explorer preset
+
+In the app, the **Explorer** preset gives every compiler stage a menu of the textbook alternatives, so you can swap one technique and see what changes. On the command line each choice is a flag, and `minic --list-techniques` lists them all:
+
+| Stage | Flag | Choices |
+|---|---|---|
+| 1 Lexer | `--lexer=` | `re2c`, `handwritten`, `flex`, `nfa` (Thompson → subset construction → Hopcroft), `direct` (followpos) |
+| 2 Parser | `--parser=` | `handwritten`, `bison`, `lalr`, `clr`; `lr0`, `slr`, `ll1` show their conflicts instead of parsing, because this grammar is not in those classes |
+| 2 Error recovery | `--recovery=` | panic mode (default), `phrase` (one-token repairs), `productions` (rules for common mistakes), `bison`, `first` |
+| 4 IR view | `--ir-view=` | `quads`, `triples`, `indirect`, `dag`, `ssa` |
+| 5 Data-flow solver | `--dataflow=` | `roundrobin`, `worklist`, `rpo`, `bitvector` |
+| 5 Dominators | `--dominators=` | `iterative`, `chk` (Cooper–Harvey–Kennedy) |
+| 7 Execution | `--run-stackvm` | a stack-machine VM beside the quad interpreter, the register VM, the AST interpreter and native code |
+| 8 Code generation | `--isel=` | `standard`, `naive`, `dragon` (the Dragon book's simple code generator), `munch`, `dp` (tree tiling) |
+| 8 Register allocation | `--regalloc=` | `linear`, `none`, `local`, `usage`, `graph` (Chaitin–Briggs) |
+
+The symbol table has no menu. `--dump-scopes` (Views → Scopes in the app) shows its scopes instead, with what each one declared.
+
+Every choice must leave the program's meaning unchanged. `scripts/explorer_check.py` checks each one against the default on every test program, in the strongest form that stage allows: identical output, identical trees, or identical assembly. Each check was also run against a deliberately broken version of the code, to show it can fail.
 
 ## Branding
 
@@ -164,15 +185,22 @@ removed: installing one stopped the text view from drawing glyphs at all. The
 gutter is now a plain `NSView` beside the text view, with a fixed line height and
 no wrapping, so line N is always at the same y in both.
 
-**Run means interpret.** MiniC-Opt has no native code generator; `--emit-asm`
-produces slot-addressed pseudo-assembly and `--run` executes quads in the
-reference interpreter. The app does not and cannot produce a `.exe`.
+**Run interprets, and also builds natively.** Run executes the program on the
+quad interpreter, which is what Output shows. It also builds the program with
+the native back end and runs the executable for Views → Compare. That
+executable is temporary: the app shows what it printed, not a file to keep.
+Without the Xcode command-line tools, Compare is meant to say why native code
+could not run, and the rest of Run is unaffected. That path is untested: every
+Mac this was built on has the tools.
 
 ## The final Processing step
 
 The timeline ends with **"vs. production compiler"**, which compiles the same
-source with `clang -O0` and `-O2` and reports the real numbers. On the starter
-program that is clang 38 → **3** instructions against MiniC-Opt's 27 → **13**.
+source with `clang -O0` and `-O2` and counts their instructions. It counts
+MiniC-Opt's own ARM64 instructions by the same rule: program code only, leaving
+out the runtime's start-up stub as clang's count leaves out C's. On the starter
+program that is clang 37 → **2** against MiniC-Opt's **29**. Its IR goes
+27 → 13 quads, but that is a different unit.
 
 The panel says clang wins, plainly. The defensible claim is not that this
 compiler is better but that it is *legible*: clang hands back a binary, while

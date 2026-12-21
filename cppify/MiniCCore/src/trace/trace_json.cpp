@@ -11,9 +11,36 @@
 namespace minic {
 namespace {
 
+// Length of the well-formed UTF-8 sequence starting at s[i], or 0 if there is
+// none (RFC 3629: no overlong forms, no surrogates, nothing above U+10FFFF).
+size_t utf8Length(const std::string& s, size_t i) {
+    auto b = [&](size_t k) { return k < s.size() ? static_cast<unsigned char>(s[k]) : 0u; };
+    auto cont = [&](size_t k, unsigned lo = 0x80, unsigned hi = 0xBF) { return b(k) >= lo && b(k) <= hi; };
+    unsigned c = b(i);
+    if (c >= 0xC2 && c <= 0xDF) return cont(i + 1) ? 2 : 0;
+    if (c == 0xE0) return cont(i + 1, 0xA0) && cont(i + 2) ? 3 : 0;
+    if (c == 0xED) return cont(i + 1, 0x80, 0x9F) && cont(i + 2) ? 3 : 0;
+    if (c >= 0xE1 && c <= 0xEF) return cont(i + 1) && cont(i + 2) ? 3 : 0;
+    if (c == 0xF0) return cont(i + 1, 0x90) && cont(i + 2) && cont(i + 3) ? 4 : 0;
+    if (c >= 0xF1 && c <= 0xF3) return cont(i + 1) && cont(i + 2) && cont(i + 3) ? 4 : 0;
+    if (c == 0xF4) return cont(i + 1, 0x80, 0x8F) && cont(i + 2) && cont(i + 3) ? 4 : 0;
+    return 0;
+}
+
+// JSON text must be UTF-8, but a program may print any byte (putchar(255)).
+// A byte that does not start a well-formed sequence is written as U+FFFD,
+// once per byte, so the document always parses (Phase A, 8 Dec 2026).
 void escape(std::ostream& os, const std::string& s) {
     os << '"';
-    for (char c : s) {
+    for (size_t i = 0; i < s.size(); ++i) {
+        char c = s[i];
+        if (static_cast<unsigned char>(c) >= 0x80) {
+            size_t n = utf8Length(s, i);
+            if (n == 0) { os << "\\ufffd"; continue; }
+            os.write(s.data() + i, static_cast<std::streamsize>(n));
+            i += n - 1;
+            continue;
+        }
         switch (c) {
             case '"':  os << "\\\""; break;
             case '\\': os << "\\\\"; break;

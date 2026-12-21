@@ -11,6 +11,7 @@ std::unique_ptr<Program> BisonFrontEnd::parseProgram() {
     bisonp::State st(std::move(toks_), sink_);
     bisonp::Parser parser(st);
     parser.parse();
+    retagged_ = std::move(st.retagged);
     st.prog->structs = std::move(st.ctx.structs);
     return std::move(st.prog);
 }
