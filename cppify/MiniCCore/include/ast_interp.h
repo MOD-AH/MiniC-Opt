@@ -29,8 +29,14 @@
 
 namespace minic {
 
+class ExecObserver;
+struct VarView;
+
 class AstInterp {
 public:
+    // Dry Run (include/exec_trace.h). Null: no events, and no change in behaviour.
+    ExecObserver* observer = nullptr;
+
     // Runs `main` of a program that passed Sema. Returns main's value (an
     // exit(n) inside the program returns n). Throws Interp::RuntimeError on
     // the same runtime errors as the quad interpreter.
@@ -60,6 +66,7 @@ private:
     std::map<const Stmt*, std::set<std::string>> labelsIn_;          // labels defined inside each statement
     Interp lib_;
 
+    std::vector<std::string> callStack_;   // kept only while observed
     Value retVal_;
     std::string gotoLabel_;
     bool seeking_ = false;   // re-entering statements to reach gotoLabel_
@@ -81,6 +88,8 @@ private:
 
     // statements
     Flow exec(Stmt& s);
+    bool test(Expr& cond);
+    std::vector<VarView> visibleVars() const;
     Flow execCompound(CompoundStmt& c);
     Flow execSwitch(SwitchStmt& s);
     bool contains(const Stmt* s, const std::string& label) const;

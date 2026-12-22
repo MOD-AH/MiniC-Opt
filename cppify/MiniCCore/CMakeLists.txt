@@ -55,6 +55,7 @@ add_executable(minic
   src/ssa/licm_ssa.cpp
   src/trace/trace_json.cpp
   src/trace/diag_codes.cpp
+  src/trace/exec_trace.cpp
   src/astinterp/ast_interp.cpp
   src/vm/vm.cpp
   src/vm/stack_vm.cpp
@@ -125,6 +126,7 @@ add_executable(unit_tests
   src/ssa/licm_ssa.cpp
   src/trace/trace_json.cpp
   src/trace/diag_codes.cpp
+  src/trace/exec_trace.cpp
   src/astinterp/ast_interp.cpp
   src/vm/vm.cpp
   src/vm/stack_vm.cpp

@@ -24,6 +24,7 @@
 #include "table_lexer.h"
 #include "trace_json.h"
 #include "pipeline.h"
+#include "exec_trace.h"
 #include "ast_interp.h"
 #include "vm.h"
 #include "stack_vm.h"
@@ -142,6 +143,9 @@ static void usage() {
 "                    printing main()'s return value (matches tests/programs/*.expected)\n"
 "                                                                [Review 2  DONE]\n"
 "  --run-ast         run the typed AST directly with the reference interpreter\n"
+"  --dry-run         run like --run-ast, printing one JSON event per line (Dry Run)\n"
+"  --dry-run-limit=N stop a Dry Run after N events (default 20000)\n"
+"  --dry-run-session=S  tag a Dry Run's run_start event with S\n"
 "                    (no IR, no optimizer); output in --run's format\n"
 "  --run-vm          like --run, on the register bytecode VM (takes --opt=/--preset=)\n"
 "  --run-stackvm     like --run, on the stack bytecode VM\n"
@@ -494,6 +498,37 @@ static int runProgram(const std::string& path, const OptConfig& opt) {
 // Roadmap 3.1: runs the typed AST directly, with no IR at all, and prints
 // exactly what --run prints. Comparing the two catches an IRGen bug, which
 // unoptimized-vs-optimized never can (both start from the same IR).
+// Dry Run (roadmap Phase C): what --run-ast does, reported as it happens.
+// stdout carries the events; the program's own output becomes `output`
+// events. A runtime error or the limit ends the run with an `end` event, and
+// the exit code is 0 either way: the recording is the result.
+static long long g_dryRunLimit = 20000;
+static std::string g_dryRunSession = "cli";
+
+static int dryRun(const std::string& path) {
+    bool ok = false;
+    auto prog = checkedParse(path, ok);
+    if (!ok) return 1;
+    std::ostream events(std::cout.rdbuf());
+    DryRunRecorder rec(events, g_dryRunLimit);
+    OutputTap tap(rec);
+    std::streambuf* realOut = std::cout.rdbuf(&tap);
+    AstInterp interp;
+    interp.observer = &rec;
+    rec.runStart("ast", g_dryRunSession, "main");
+    try {
+        Value v = interp.run(*prog);
+        rec.finish("finished", &v);
+    } catch (const Interp::RuntimeError& e) {
+        rec.error(e.message);
+        rec.finish("error", nullptr);
+    } catch (const DryRunRecorder::LimitReached&) {
+        rec.finish("truncated", nullptr);
+    }
+    std::cout.rdbuf(realOut);
+    return 0;
+}
+
 static int runAst(const std::string& path) {
     bool ok = false;
     auto prog = checkedParse(path, ok);
@@ -1420,6 +1455,12 @@ int main(int argc, char** argv) {
                               "--isel=", "--regalloc="})
             if (a.rfind(p, 0) == 0) { std::cerr << "minic: unknown choice " << a << " (minic --list-techniques lists them)\n"; return 3; }
         if (a == "--trace-native") { g_traceNative = true; continue; }
+        if (a.rfind("--dry-run-limit=", 0) == 0) {
+            g_dryRunLimit = std::atoll(a.c_str() + 16);
+            if (g_dryRunLimit < 1) { std::cerr << "minic: --dry-run-limit needs a positive number\n"; return 3; }
+            continue;
+        }
+        if (a.rfind("--dry-run-session=", 0) == 0) { g_dryRunSession = a.substr(18); continue; }
         if (a == "--native-checks") { g_arm64.checks = true; continue; }   // roadmap 10.1
         if (a == "--no-native-release") { g_arm64.release = false; continue; }   // roadmap 10.2
         if (a.rfind("--preset=", 0) == 0) { opt.requested = true; preset = a.substr(9); continue; }
@@ -1473,6 +1514,7 @@ int main(int argc, char** argv) {
         if (mode == "--dump-ir") return dumpIr(file, opt);
         if (mode == "--run") return runProgram(file, opt);
         if (mode == "--run-ast") return runAst(file);
+        if (mode == "--dry-run") return dryRun(file);
         if (mode == "--run-vm") return runVm(file, opt);
         if (mode == "--run-stackvm") return runStackVm(file, opt);
         if (mode == "--compile") return compileOnly(file, opt);
