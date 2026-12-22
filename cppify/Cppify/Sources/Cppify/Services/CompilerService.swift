@@ -185,6 +185,37 @@ final class CompilerService {
         return ["--config=\(config.path)"]
     }
 
+    // MARK: - Dry Run (roadmap Phase D)
+
+    /// Records one run of the AST interpreter with `--dry-run` and returns the
+    /// recording; nothing runs again while the user moves through it. The
+    /// recording is parsed off the main thread: at the default limit it can be
+    /// 12 MB of JSON. `session` tags the run, so a recording that arrives after
+    /// a newer one started is recognised and dropped.
+    func dryRun(source: String, stdin: String, session: String, limit: Int) async throws -> DryRunTrace {
+        guard let compiler = compilerURL else { throw ServiceError.compilerMissing }
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("cppify-\(UUID().uuidString).c")
+        try source.write(to: scratch, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let out = try await run(compiler, args: ["--dry-run", "--dry-run-limit=\(limit)",
+                                                 "--dry-run-session=\(session)", scratch.path],
+                                timeout: Self.runTimeLimit, stdin: stdin, registry: dryRuns)
+        guard !out.stdout.isEmpty else {
+            // The front end stopped: its first error, with the scratch file's
+            // name (meaningless to the user) replaced by "line".
+            let lines = out.stderr.split(separator: "\n")
+            let first = lines.first(where: { $0.contains("error") }) ?? lines.first ?? "no output"
+            throw ServiceError.doesNotCompile(first.replacingOccurrences(of: scratch.path + ":", with: "line "))
+        }
+        let text = out.stdout
+        return try await Task.detached(priority: .userInitiated) {
+            try DryRunTrace.parse(text, session: session, source: source)
+        }.value
+    }
+
+    /// Stop for a Dry Run only: a compile running beside it carries on.
+    func cancelDryRun() { dryRuns.cancelAll() }
+
     // MARK: - The production-compiler comparison
 
     /// Compiles the same source with clang at -O0 and -O2 and counts emitted
@@ -271,6 +302,8 @@ final class CompilerService {
     /// Every process this service started and that is still running, so Stop
     /// can end them (roadmap 12.5).
     private let running = ProcessRegistry()
+    /// Dry Run recordings, kept apart so each Stop ends only its own work.
+    private let dryRuns = ProcessRegistry()
 
     /// Ends every running compile, program and clang comparison: SIGTERM,
     /// then SIGKILL a second later for a loop that ignores it, as the
@@ -283,8 +316,9 @@ final class CompilerService {
     /// background queues: a program that fills the pipe buffer while we wait
     /// on termination would otherwise deadlock.
     private func run(_ url: URL, args: [String], timeout: TimeInterval,
-                     stdin: String = "") async throws -> ProcessOutput {
+                     stdin: String = "", registry: ProcessRegistry? = nil) async throws -> ProcessOutput {
         let runtime = runtimeLibraryURL
+        let registry = registry ?? running
         return try await withCheckedThrowingContinuation { continuation in
             let process = Process()
             process.executableURL = url
@@ -309,7 +343,6 @@ final class CompilerService {
             errPipe.fileHandleForReading.readabilityHandler = { box.appendErr($0.availableData) }
 
             let resumed = ResumeGuard()
-            let registry = running
             process.terminationHandler = { proc in
                 let wasCancelled = registry.remove(proc)
                 outPipe.fileHandleForReading.readabilityHandler = nil
