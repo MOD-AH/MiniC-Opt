@@ -548,8 +548,9 @@ AstInterp::Flow AstInterp::exec(Stmt& s) {
         }
         return Flow::NORMAL;
     }
-    // A block or a label is not a line that runs; what it contains is.
-    if (observer && s.kind != NodeKind::CompoundStmt && s.kind != NodeKind::LabelStmt)
+    // A block or a label is not a line that runs; what it contains is. Nor is
+    // a statement entered only to reach a label inside it.
+    if (observer && !seeking_ && s.kind != NodeKind::CompoundStmt && s.kind != NodeKind::LabelStmt)
         observer->step(s.line, s.col, callStack_.empty() ? std::string() : callStack_.back(),
                        static_cast<int>(callStack_.size()), visibleVars());
     switch (s.kind) {

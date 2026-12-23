@@ -123,6 +123,12 @@ GOTO_PROGRAM = """int main() {
     x = 3;
 skip:
     x = x + 10;
+    goto inside;
+    while (x < 0) {
+        x = 0;
+inside:
+        x = x + 1;
+    }
     return x;
 }
 """
@@ -137,9 +143,8 @@ def check_goto(binary):
     finally:
         os.unlink(path)
     lines = [e["line"] for e in map(json.loads, raw.decode().splitlines()) if e["kind"] == "step"]
-    skipped = sorted({4, 5} & set(lines))
-    if skipped or lines != [2, 3, 7, 8]:
-        return f"steps on lines {lines}; lines 4 and 5 are jumped over and must not appear"
+    if lines != [2, 3, 7, 8, 12, 14]:
+        return f"steps on lines {lines}; a goto runs none of the lines it jumps over (4, 5, 10) or into (9)"
     return None
 
 
