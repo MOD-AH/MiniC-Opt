@@ -75,7 +75,8 @@ struct DryEvent: Decodable, Identifiable, Sendable {
     var summary: String {
         switch kind {
         case "run_start": return "run starts (\(engine ?? "?") engine)"
-        case "step": return "line \(line ?? 0)"
+        // With the column: `int i, n, s;` is three steps on one line.
+        case "step": return "line \(line ?? 0)" + (col.map { ":\($0)" } ?? "")
         case "branch": return "condition on line \(line ?? 0) is \(taken == true ? "true" : "false")"
         case "call": return "call \(self.func ?? "?")(\((args ?? []).map(\.display).joined(separator: ", ")))"
         case "return": return "\(self.func ?? "?") returns \(value?.display ?? "nothing")"

@@ -25,6 +25,7 @@ final class DryRunTests: XCTestCase {
         XCTAssertEqual(t.output(at: 4), "hi\n")
         XCTAssertEqual(t.end?.value, .int(7))
         XCTAssertFalse(t.truncated)
+        XCTAssertEqual(t.events[2].summary, "line 2:5")
         // Forward visits each statement, then the end; back retraces it.
         XCTAssertEqual(t.nextStop(after: 0), 2)
         XCTAssertEqual(t.nextStop(after: 2), 4)
@@ -75,6 +76,22 @@ final class DryRunTests: XCTestCase {
         while p != t.events.count - 1 { p = t.nextStop(after: p); stops += 1 }
         XCTAssertEqual(stops, t.steps.count)
         while p != t.steps.first! { p = t.previousStop(before: p) }
+    }
+
+    /// Stop ends a recording that would otherwise run to the time limit.
+    func testStopEndsARecording() async throws {
+        let forever = "int main() { int x = 0; while (1) { x = x + 1; } return x; }"
+        let started = Date()
+        let recording = Task {
+            try await service.dryRun(source: forever, stdin: "", session: "stop", limit: 1_000_000_000)
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        service.cancelDryRun()
+        do {
+            _ = try await recording.value
+            XCTFail("a stopped recording must not return a trace")
+        } catch CompilerService.ServiceError.cancelled {}
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
 
     func testRuntimeErrorAndLimit() async throws {

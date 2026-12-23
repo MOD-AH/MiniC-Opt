@@ -18,7 +18,7 @@ enum SnapshotRenderer {
                     try? JSONDecoder().decode(DryEvent.self, from: Data($0.utf8)).session } ?? ""
                 let model = AppModel()
                 model.source = source
-                model.dryRun = try DryRunTrace.parse(events, session: session ?? "", source: source)
+                model.dryRun = try DryRunTrace.parse(events, session: session, source: source)
                 model.dryRunPhase = .ready
                 model.dryRunPosition = i + 4 < args.count ? Int(args[i + 4]) ?? 0 : model.dryRun!.steps.first ?? 0
                 let r = ImageRenderer(content: DryRunPanel(model: model).frame(width: 1250, height: 420)
