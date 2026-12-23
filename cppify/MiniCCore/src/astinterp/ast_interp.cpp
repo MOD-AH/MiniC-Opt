@@ -1,5 +1,6 @@
 // Cppify — AST reference interpreter (see include/ast_interp.h)
 #include "ast_interp.h"
+#include "exec_trace.h"
 #include "int_semantics.h"
 #include <algorithm>
 
@@ -136,9 +137,17 @@ Value AstInterp::callFunction(FuncDecl& f, std::vector<Value> args) {
         b.store = std::make_shared<std::vector<Value>>(1, i < args.size() ? args[i] : Value::makeInt(0));
         scopes_.back()[f.params[i].name] = b;
     }
+    if (observer) {
+        callStack_.push_back(f.name);
+        observer->call(f.name, args, static_cast<int>(callStack_.size()));
+    }
     Flow fl = f.body ? execCompound(*f.body) : Flow::NORMAL;
     Value result = fl == Flow::RETURN ? retVal_ : Value::makeInt(0);
     if (fl == Flow::GOTO) throw RuntimeError{"internal error: goto to unknown label '" + gotoLabel_ + "'"};
+    if (observer) {
+        observer->ret(f.name, result, static_cast<int>(callStack_.size()));
+        callStack_.pop_back();
+    }
     scopes_.swap(saved);
     return result;
 }
@@ -539,6 +548,11 @@ AstInterp::Flow AstInterp::exec(Stmt& s) {
         }
         return Flow::NORMAL;
     }
+    // A block or a label is not a line that runs; what it contains is. Nor is
+    // a statement entered only to reach a label inside it.
+    if (observer && !seeking_ && s.kind != NodeKind::CompoundStmt && s.kind != NodeKind::LabelStmt)
+        observer->step(s.line, s.col, callStack_.empty() ? std::string() : callStack_.back(),
+                       static_cast<int>(callStack_.size()), visibleVars());
     switch (s.kind) {
         case NodeKind::ExprStmt: {
             auto& e = static_cast<ExprStmt&>(s);
@@ -553,14 +567,14 @@ AstInterp::Flow AstInterp::exec(Stmt& s) {
         case NodeKind::CompoundStmt: return execCompound(static_cast<CompoundStmt&>(s));
         case NodeKind::IfStmt: {
             auto& i = static_cast<IfStmt&>(s);
-            bool takeThen = seeking_ ? contains(i.thenStmt.get(), gotoLabel_) : eval(*i.cond).truthy();
+            bool takeThen = seeking_ ? contains(i.thenStmt.get(), gotoLabel_) : test(*i.cond);
             if (takeThen) return exec(*i.thenStmt);
             return i.elseStmt ? exec(*i.elseStmt) : Flow::NORMAL;
         }
         case NodeKind::WhileStmt: {
             auto& w = static_cast<WhileStmt&>(s);
             for (;;) {
-                if (!seeking_ && !eval(*w.cond).truthy()) break;
+                if (!seeking_ && !test(*w.cond)) break;
                 Flow f = exec(*w.body);
                 if (f == Flow::BREAK) break;
                 if (f == Flow::GOTO && contains(w.body.get(), gotoLabel_)) { seeking_ = true; continue; }
@@ -575,7 +589,7 @@ AstInterp::Flow AstInterp::exec(Stmt& s) {
                 if (f == Flow::BREAK) break;
                 if (f == Flow::GOTO && contains(d.body.get(), gotoLabel_)) { seeking_ = true; continue; }
                 if (f != Flow::NORMAL && f != Flow::CONTINUE) return f;
-                if (!eval(*d.cond).truthy()) break;
+                if (!test(*d.cond)) break;
             }
             return Flow::NORMAL;
         }
@@ -583,7 +597,7 @@ AstInterp::Flow AstInterp::exec(Stmt& s) {
             auto& fs = static_cast<ForStmt&>(s);
             if (!seeking_ && fs.init) eval(*fs.init);
             for (;;) {
-                if (!seeking_ && fs.cond && !eval(*fs.cond).truthy()) break;
+                if (!seeking_ && fs.cond && !test(*fs.cond)) break;
                 Flow f = exec(*fs.body);
                 if (f == Flow::BREAK) break;
                 if (f == Flow::GOTO && contains(fs.body.get(), gotoLabel_)) { seeking_ = true; continue; }
@@ -613,6 +627,39 @@ AstInterp::Flow AstInterp::exec(Stmt& s) {
         default:
             throw RuntimeError{"internal error: not a statement"};
     }
+}
+
+bool AstInterp::test(Expr& cond) {
+    bool taken = eval(cond).truthy();
+    if (observer) observer->branch(cond.line, taken);
+    return taken;
+}
+
+// The running function's variables, innermost declaration of each name,
+// then the globals it does not hide; each group by name, so a table built
+// from consecutive steps does not reorder.
+std::vector<VarView> AstInterp::visibleVars() const {
+    std::vector<VarView> locals, globals;
+    std::set<std::string> seen;
+    auto view = [](const std::string& name, const Binding& b, bool global) {
+        VarView v;
+        v.name = name;
+        v.global = global;
+        v.aggregate = b.aggregate;
+        if (b.aggregate) v.slots = b.store.get();
+        else if (b.store && !b.store->empty()) v.value = (*b.store)[0];
+        return v;
+    };
+    for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it)
+        for (const auto& [name, b] : *it)
+            if (seen.insert(name).second) locals.push_back(view(name, b, false));
+    for (const auto& [name, b] : globals_)
+        if (!seen.count(name)) globals.push_back(view(name, b, true));
+    auto byName = [](const VarView& a, const VarView& b) { return a.name < b.name; };
+    std::sort(locals.begin(), locals.end(), byName);
+    std::sort(globals.begin(), globals.end(), byName);
+    locals.insert(locals.end(), globals.begin(), globals.end());
+    return locals;
 }
 
 }  // namespace minic

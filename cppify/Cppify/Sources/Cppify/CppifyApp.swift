@@ -42,6 +42,21 @@ struct CppifyApp: App {
                 Button("Stop") { model.stop() }
                     .keyboardShortcut(".")
                     .disabled(model.state != .compiling)
+                Divider()
+                Button("Record Dry Run") { Task { await model.recordDryRun() } }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .disabled(model.dryRunPhase == .recording)
+                Button("Step Forward") { model.stepDryRun(forward: true) }
+                    .keyboardShortcut("]")
+                    .disabled(model.dryRun == nil)
+                Button("Step Back") { model.stepDryRun(forward: false) }
+                    .keyboardShortcut("[")
+                    .disabled(model.dryRun == nil)
+                Button(model.dryRunPlaying ? "Pause" : "Play") {
+                    model.dryRunPlaying ? model.pauseDryRun() : model.playDryRun()
+                }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                    .disabled(model.dryRun == nil)
             }
         }
     }
@@ -166,6 +181,85 @@ final class AppModel {
 
     /// Ends the running compile and program (and the clang comparison).
     func stop() { service.cancelRuns() }
+
+    // MARK: Dry Run (roadmap Phase D)
+
+    enum DryRunPhase: Equatable {
+        case empty, recording, ready, failed(String)
+    }
+    var dryRunPhase: DryRunPhase = .empty
+    var dryRun: DryRunTrace?
+    /// The event the Dry Run tab shows: its row is selected, its step's line
+    /// is marked in the editor, its variables and output are the ones shown.
+    var dryRunPosition = 0 {
+        didSet { if let t = dryRun, let line = t.step(at: dryRunPosition)?.line { highlightedLine = line } }
+    }
+    var dryRunPlaying = false
+    /// Events recorded before the compiler stops a run that has not finished.
+    static let dryRunLimit = 20_000
+    private var dryRunSession: String?
+    private var player: Task<Void, Never>?
+
+    /// Records the program in the editor, with the Input box as stdin.
+    func recordDryRun() async {
+        pauseDryRun()
+        let session = UUID().uuidString
+        dryRunSession = session
+        dryRunPhase = .recording
+        selectedTab = .dryRun
+        do {
+            let t = try await service.dryRun(source: source, stdin: programInput,
+                                             session: session, limit: Self.dryRunLimit)
+            guard dryRunSession == session else { return }   // a newer recording started
+            dryRun = t
+            dryRunPhase = .ready
+            dryRunPosition = t.steps.first ?? 0
+        } catch CompilerService.ServiceError.cancelled {
+            guard dryRunSession == session else { return }
+            dryRunPhase = dryRun == nil ? .empty : .ready      // Stop keeps the last recording
+        } catch {
+            guard dryRunSession == session else { return }
+            dryRunPhase = .failed(error.localizedDescription)
+        }
+    }
+
+    func stopDryRun() {
+        pauseDryRun()
+        service.cancelDryRun()
+    }
+
+    func stepDryRun(forward: Bool) {
+        guard let t = dryRun else { return }
+        pauseDryRun()
+        dryRunPosition = forward ? t.nextStop(after: dryRunPosition) : t.previousStop(before: dryRunPosition)
+    }
+
+    func restartDryRun() {
+        pauseDryRun()
+        dryRunPosition = dryRun?.steps.first ?? 0
+    }
+
+    /// Steps forward on its own, a few statements a second, to the end.
+    func playDryRun() {
+        guard let t = dryRun, !dryRunPlaying else { return }
+        if dryRunPosition == t.events.count - 1 { dryRunPosition = t.steps.first ?? 0 }
+        dryRunPlaying = true
+        player = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(350))
+                guard let self, !Task.isCancelled, let t = self.dryRun else { return }
+                let next = t.nextStop(after: self.dryRunPosition)
+                self.dryRunPosition = next
+                if next == t.events.count - 1 { self.dryRunPlaying = false; return }
+            }
+        }
+    }
+
+    func pauseDryRun() {
+        player?.cancel()
+        player = nil
+        dryRunPlaying = false
+    }
 
     /// Times the three engines on the current program (Benchmark view).
     /// Roadmap 11.3: every preset's instruction counts on this program.
@@ -444,6 +538,7 @@ enum DockTab: String, CaseIterable, Identifiable {
     case processing = "Processing"
     case pipeline = "Pipeline"
     case views = "Views"
+    case dryRun = "Dry Run"
     case language = "Language"
     var id: String { rawValue }
 
@@ -454,6 +549,7 @@ enum DockTab: String, CaseIterable, Identifiable {
         case .processing: return "wand.and.rays"
         case .pipeline:   return "slider.horizontal.3"
         case .views:      return "square.stack.3d.up"
+        case .dryRun:     return "figure.walk"
         case .language:   return "character.book.closed"
         }
     }

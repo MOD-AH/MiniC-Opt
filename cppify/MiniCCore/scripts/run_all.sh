@@ -384,6 +384,10 @@ for f in tests/programs/*.c tests/opt/*.c tests/boundary/*.c tests/ssa/*.c; do
   if [ "$good" -eq 1 ]; then ok "$(basename "$f")"; else no "$(basename "$f") (engines disagree)"; fi
 done
 
+hdr "Dry Run (roadmap Phase C) — recording a run must not change it, and its events must be well formed"
+if dr="$(python3 scripts/dryrun_check.py --bin "$BIN" 2>&1)"; then ok "$(echo "$dr" | tail -1)"
+else echo "$dr" | head -20 | sed 's/^/    /'; no "Dry Run does not match --run-ast (scripts/dryrun_check.py)"; fi
+
 hdr "SSA micro-tests (tests/ssa) — every preset and SSA pass must reproduce .expected, verifier on"
 for f in tests/ssa/*.c; do
   base="${f%.c}"; exp="$base.expected"

@@ -484,6 +484,7 @@ private struct Dock: View {
                 case .processing: ProcessingPanel(model: model)
                 case .pipeline:   PipelinePanel(model: model)
                 case .views:      ViewsPanel(model: model)
+                case .dryRun:     DryRunPanel(model: model)
                 case .language:   LanguagePanel(model: model)
                 }
             }

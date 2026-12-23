@@ -8,6 +8,32 @@ import SwiftUI
 enum SnapshotRenderer {
     static func runIfRequested() {
         let args = CommandLine.arguments
+        // `--render-dryrun <events.ndjson> <source.c> <out.png> [event]`: the
+        // Dry Run tab at one event of a recording made by `--dry-run`.
+        if let i = args.firstIndex(of: "--render-dryrun"), i + 3 < args.count {
+            do {
+                let events = try String(contentsOfFile: args[i + 1], encoding: .utf8)
+                let source = try String(contentsOfFile: args[i + 2], encoding: .utf8)
+                let session = events.split(separator: "\n").first.flatMap {
+                    try? JSONDecoder().decode(DryEvent.self, from: Data($0.utf8)).session } ?? ""
+                let model = AppModel()
+                model.source = source
+                model.dryRun = try DryRunTrace.parse(events, session: session, source: source)
+                model.dryRunPhase = .ready
+                model.dryRunPosition = i + 4 < args.count ? Int(args[i + 4]) ?? 0 : model.dryRun!.steps.first ?? 0
+                let r = ImageRenderer(content: DryRunPanel(model: model).frame(width: 1250, height: 420)
+                    .environment(\.colorScheme, .dark).environment(\.snapshotting, true))
+                r.scale = 2
+                if let img = r.nsImage, let tiff = img.tiffRepresentation,
+                   let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                    try png.write(to: URL(fileURLWithPath: args[i + 3]))
+                    print("wrote \(args[i + 3])")
+                }
+            } catch {
+                print("dry run snapshot failed: \(error)")
+            }
+            exit(0)
+        }
         guard let i = args.firstIndex(of: "--render-snapshots"), i + 2 < args.count else { return }
         let trace = URL(fileURLWithPath: args[i + 1]), out = URL(fileURLWithPath: args[i + 2])
         do {
